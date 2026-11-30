@@ -1,0 +1,231 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { Renderer } from './cdp.mjs';
+import { dispatch } from './files.mjs';
+
+const plugin = 'antigravity-core-fixes-panel';
+const config = join(homedir(), '.gemini', 'config', 'config.json');
+const profile = process.platform === 'win32'
+  ? join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Antigravity')
+  : join(homedir(), 'Library', 'Application Support', 'Antigravity');
+const binding = '__agcfCall_' + randomUUID().replaceAll('-', '');
+const assets = new Set(['jszip.min.js', 'xlsx.full.min.js', 'docx-preview.min.js', 'PptxViewJS.min.js']);
+const modules = await Promise.all(['desktop_compat.js', 'office_router.js', 'chat_enhancer.js', 'cross_project_tree.js']
+  .map(name => readFile(new URL('../../core/' + name, import.meta.url), 'utf8')));
+const sessions = new Map();
+
+function rendererBridge(name, origin) {
+  if (window.top !== window || location.origin !== origin) return;
+  window.__agcfRenderer?.dispose();
+  if (window.antigravityFS) return; // An original main-process runtime already owns this window.
+  const send = window[name];
+  if (typeof send !== 'function') return;
+  const pending = new Map();
+  let sequence = 0;
+  function call(method, ...args) {
+    if (pending.size >= 8) return Promise.reject(Error('文件请求过多'));
+    return new Promise((resolve, reject) => {
+      const id = ++sequence;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(Error('文件请求超时'));
+      }, 20000);
+      pending.set(id, { resolve, reject, timer });
+      send(JSON.stringify({ id, method, args }));
+    });
+  }
+  const api = Object.freeze({
+    listNavigationRoots: () => call('listNavigationRoots'),
+    readDirEntries: path => call('readDirEntries', path),
+    searchNavigationFiles: (...args) => call('searchNavigationFiles', ...args),
+    readFileBytes: async path => {
+      const response = await call('readFileBytes', path);
+      return typeof response?.base64 === 'string'
+        ? Uint8Array.from(atob(response.base64), char => char.charCodeAt(0))
+        : response;
+    },
+    readFileText: path => call('readFileText', path),
+    getOfficeViewerAsset: asset => call('getOfficeViewerAsset', asset),
+    revealInExplorer: path => call('revealInExplorer', path),
+  });
+  window.antigravityFS = api;
+  window.__agcfRenderer = {
+    owner: name,
+    complete(id, error, value) {
+      const request = pending.get(id);
+      if (!request) return;
+      pending.delete(id);
+      clearTimeout(request.timer);
+      if (error) request.reject(Error(error));
+      else request.resolve(value);
+    },
+    dispose() {
+      for (const cleanup of ['__agCrossProjectTreeCleanup', '__antigravityOfficeRouterCleanup', '__antigravityChatEnhancerCleanup']) {
+        try { window[cleanup]?.(); } catch {}
+      }
+      for (const request of pending.values()) {
+        clearTimeout(request.timer);
+        request.reject(Error('Core Fixes 已停用'));
+      }
+      pending.clear();
+      if (window.antigravityFS === api) delete window.antigravityFS;
+      delete window.__agcfRenderer;
+    },
+  };
+}
+
+async function evaluate(session, context, expression) {
+  const reply = await session.renderer.send('Runtime.evaluate', {
+    expression,
+    uniqueContextId: context.uniqueId,
+    returnByValue: true,
+  });
+  if (reply.exceptionDetails) throw Error('Renderer could not load a Core Fixes module');
+  return reply.result?.value;
+}
+
+async function handleCall(session, event) {
+  const current = session.mounted;
+  if (!current || event.name !== binding || event.executionContextId !== current.id
+      || event.payload.length > 30000 || session.requests >= 8) return;
+  let request;
+  try { request = JSON.parse(event.payload); } catch { return; }
+  if (!Number.isSafeInteger(request?.id) || !Array.isArray(request.args) || request.args.length > 4) return;
+  session.requests++;
+  let value = null, error = null;
+  try {
+    if (request.method === 'getOfficeViewerAsset') {
+      const [asset] = request.args;
+      if (!assets.has(asset)) throw Error('未知的预览组件');
+      if (asset === 'PptxViewJS.min.js') {
+        await evaluate(session, current, await readFile(new URL('../../assets/chart.umd.min.js', import.meta.url), 'utf8') + '\n;void 0;');
+      }
+      const source = await readFile(new URL('../../assets/' + asset, import.meta.url), 'utf8');
+      await evaluate(session, current, source + '\n;void 0;');
+    } else {
+      value = await dispatch(request.method, request.args);
+    }
+  } catch {
+    error = '无法访问请求的文件、目录或预览组件';
+  }
+  try {
+    if (session.mounted === current) {
+      await evaluate(session, current,
+        `if (window.__agcfRenderer?.owner === ${JSON.stringify(binding)}) window.__agcfRenderer.complete(${request.id}, ${JSON.stringify(error)}, ${JSON.stringify(value ?? null)});`);
+    }
+  } catch {
+    // Navigation or shutdown can drop an in-flight reply.
+  } finally {
+    session.requests--;
+  }
+}
+
+function sessionFor(target) {
+  const session = { contexts: new Map(), mounted: null, requests: 0 };
+  session.renderer = new Renderer(target.webSocketDebuggerUrl, message => {
+    const params = message.params;
+    if (message.method === 'Runtime.executionContextCreated' && params.context.auxData?.isDefault) {
+      session.contexts.set(params.context.id, params.context);
+    } else if (message.method === 'Runtime.executionContextDestroyed') {
+      session.contexts.delete(params.executionContextId);
+      if (session.mounted?.id === params.executionContextId) session.mounted = null;
+    } else if (message.method === 'Runtime.executionContextsCleared') {
+      session.contexts.clear();
+      session.mounted = null;
+    } else if (message.method === 'Runtime.bindingCalled') {
+      void handleCall(session, params);
+    }
+  });
+  return session;
+}
+
+async function mount(session, origin) {
+  const { frameTree } = await session.renderer.send('Page.getFrameTree');
+  const context = [...session.contexts.values()]
+    .find(candidate => candidate.uniqueId && candidate.origin === origin && candidate.auxData.frameId === frameTree.frame.id);
+  if (!context || context === session.mounted) return;
+  const eligible = await evaluate(session, context,
+    `window.top === window && location.origin === ${JSON.stringify(origin)} && !!document.body && /Antigravity/i.test(document.title)`);
+  if (!eligible) return;
+  await session.renderer.send('Runtime.addBinding', { name: binding, executionContextId: context.id });
+  session.mounted = context;
+  const owned = await evaluate(session, context,
+    `(${rendererBridge})(${JSON.stringify(binding)}, ${JSON.stringify(origin)}); window.__agcfRenderer?.owner === ${JSON.stringify(binding)};`);
+  if (!owned) return;
+  for (const source of modules) {
+    await evaluate(session, context, source + '\n;void 0;');
+  }
+  console.log('Core Fixes attached to an Antigravity window.');
+}
+
+async function detach(session) {
+  try {
+    if (session.mounted) await evaluate(session, session.mounted,
+      `if (window.__agcfRenderer?.owner === ${JSON.stringify(binding)}) window.__agcfRenderer.dispose();`);
+    await session.renderer.send('Runtime.removeBinding', { name: binding });
+  } catch {}
+  session.renderer.close();
+}
+
+function validTarget(target, port) {
+  try {
+    const page = new URL(target.url);
+    const ws = new URL(target.webSocketDebuggerUrl);
+    return target.type === 'page' && page.protocol === 'https:' && page.hostname === '127.0.0.1'
+      && ws.protocol === 'ws:' && ws.hostname === '127.0.0.1' && Number(ws.port) === port
+      && /^\/devtools\/page\/[a-z\d-]+$/i.test(ws.pathname) && !ws.username && !ws.password && !ws.search;
+  } catch { return false; }
+}
+
+async function tick() {
+  const settings = JSON.parse((await readFile(config, 'utf8')).replace(/^\uFEFF/, ''));
+  if (settings.plugins?.[plugin]?.enabled !== true) {
+    await Promise.all([...sessions.values()].map(detach));
+    sessions.clear();
+    return;
+  }
+  const debugFile = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+  const port = Number(debugFile.split(/\r?\n/)[0]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return;
+  const response = await fetch(`http://127.0.0.1:${port}/json/list`, { redirect: 'error', signal: AbortSignal.timeout(2000) });
+  if (!response.ok) return;
+  const targets = (await response.json()).filter(target => validTarget(target, port));
+  const visible = new Set(targets.map(target => target.webSocketDebuggerUrl));
+  for (const [url, session] of sessions) {
+    if (session.renderer.closed || !visible.has(url)) {
+      await detach(session);
+      sessions.delete(url);
+    }
+  }
+  for (const target of targets) {
+    const url = target.webSocketDebuggerUrl;
+    let session = sessions.get(url);
+    try {
+      if (!session) {
+        session = sessionFor(target);
+        sessions.set(url, session);
+        await session.renderer.connect();
+        await session.renderer.send('Runtime.enable');
+      }
+      await mount(session, new URL(target.url).origin);
+    } catch (error) {
+      console.warn('Core Fixes will retry renderer attachment:', error.message);
+      await detach(session);
+      sessions.delete(url);
+    }
+  }
+}
+
+let stopping = false;
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    stopping = true;
+    void Promise.all([...sessions.values()].map(detach));
+  });
+}
+while (!stopping) {
+  try { await tick(); } catch { /* The desktop can still be starting or restarting. */ }
+  await new Promise(resolve => setTimeout(resolve, 1500));
+}

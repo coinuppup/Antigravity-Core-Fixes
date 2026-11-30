@@ -29,6 +29,9 @@
     try { return decodeURIComponent(str); } catch(e) { return str; }
   }
 
+  const htmlEntities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+  const escapeHtml = value => String(value).replace(/[&<>"']/g, character => htmlEntities[character]);
+
   const IS_MACOS = /Mac/i.test(((navigator && navigator.platform) || '') + ' ' + ((navigator && navigator.userAgent) || ''));
 
   function normalizeFilePath(raw) {
@@ -264,7 +267,7 @@
   async function ensureLib(name) {
     if (name === 'xlsx' && typeof XLSX !== 'undefined') return;
     if (name === 'docx' && typeof docx !== 'undefined' && typeof JSZip !== 'undefined') return;
-    if (name === 'pptx' && typeof PptxViewJS?.PPTXViewer === 'function') return;
+    if (name === 'pptx' && typeof window.PptxViewJS?.PPTXViewer === 'function') return;
 
     if (!window.antigravityFS || !window.antigravityFS.getOfficeViewerAsset) {
       console.warn('[OfficeRouter] antigravityFS asset loader not available');
@@ -349,7 +352,8 @@
     const bytes = window.antigravityFS ? await window.antigravityFS.readFileBytes(filePath) : null;
     if (bytes?.__agFileError === 'OFFICE_PREVIEW_TOO_LARGE' ||
         (/\.(docx|xlsx|xls|pptx)$/i.test(filePath) && bytes?.byteLength > 100 * 1024 * 1024)) {
-      host.innerHTML = '<div style="padding:20px;color:#d93025;">Office 文档超过 100 MiB（104,857,600 字节）的预览上限，请使用本地 Office 应用打开。PDF 不受此限制。</div>';
+      const limit = Number(bytes.maxBytes || 100 * 1024 * 1024) / (1024 * 1024);
+      host.innerHTML = `<div style="padding:20px;color:#d93025;">文件超过 ${limit} MiB 的预览上限，请使用本地应用打开。</div>`;
       return null;
     }
     if (!bytes) {
@@ -388,7 +392,7 @@
         wb = XLSX.read(bytes, { type: 'array' });
       }
     } catch (err) {
-      host.innerHTML = `<div style="padding:20px;color:#d93025;background:#ffffff;height:100%;">解析表格失败: ${err.message}</div>`;
+      host.innerHTML = `<div style="padding:20px;color:#d93025;background:#ffffff;height:100%;">解析表格失败: ${escapeHtml(err.message)}</div>`;
       return;
     }
 
@@ -416,7 +420,7 @@
           <!-- Left: Table icon, File title, Row x Col dimensions -->
           <div style="display:flex;align-items:center;gap:6px;min-width:0;flex-shrink:1;">
             ${SS_ICONS.table}
-            <span style="font-weight:600;color:#1f1f1f;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px;" title="${fileName}">${fileName}</span>
+            <span style="font-weight:600;color:#1f1f1f;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px;" title="${escapeHtml(fileName)}">${escapeHtml(fileName)}</span>
             <span id="sheet-dim" style="color:#5f6368;font-size:11px;flex-shrink:0;"></span>
           </div>
 
@@ -681,7 +685,7 @@
               bg = '#fafafa'; // Subtle alternating rows
             }
 
-            rowHtml += `<div data-r="${r}" data-c="${c}" style="position:absolute;top:0;left:${cellX}px;width:${w}px;height:${ROW_HEIGHT}px;background:${bg};border-right:1px solid #e8eaed;border-bottom:1px solid #e8eaed;padding:0 8px;display:flex;align-items:center;justify-content:${align === 'right' ? 'flex-end' : 'flex-start'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${textColor};box-sizing:border-box;cursor:cell;outline:${outlineStyle};">${strVal}</div>`;
+            rowHtml += `<div data-r="${r}" data-c="${c}" style="position:absolute;top:0;left:${cellX}px;width:${w}px;height:${ROW_HEIGHT}px;background:${bg};border-right:1px solid #e8eaed;border-bottom:1px solid #e8eaed;padding:0 8px;display:flex;align-items:center;justify-content:${align === 'right' ? 'flex-end' : 'flex-start'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${textColor};box-sizing:border-box;cursor:cell;outline:${outlineStyle};">${escapeHtml(strVal)}</div>`;
           }
           cellX += w;
         }
@@ -770,7 +774,7 @@
       <div style="width:100%;background:#ffffff;border-bottom:1px solid #e0e0e0;display:flex;justify-content:space-between;align-items:center;padding:6px 16px;color:#1f1f1f;font-size:13px;flex-shrink:0;box-sizing:border-box;position:sticky;top:0;z-index:100;">
         <div style="display:flex;align-items:center;gap:10px;">
           <span style="font-size:16px;">📄</span>
-          <span style="font-weight:600;color:#8ab4f8;">${fileName}</span>
+          <span style="font-weight:600;color:#8ab4f8;">${escapeHtml(fileName)}</span>
         </div>
         <div style="display:flex;gap:10px;">
           <button onclick="window.print()" style="background:#f8f9fa;border:1px solid #dadce0;color:#1f1f1f;padding:4px 14px;border-radius:4px;cursor:pointer;font-size:12px;display:flex;align-items:center;gap:6px;">
@@ -805,10 +809,11 @@
         className: 'docx',
         inWrapper: true,
         ignoreWidth: false,
-        ignoreHeight: false
+        ignoreHeight: false,
+        renderAltChunks: false
       });
     } catch (err) {
-      targetEl.innerHTML = `<div style="color:red;padding:20px;">渲染文档出错: ${err.message}</div>`;
+      targetEl.innerHTML = `<div style="color:red;padding:20px;">渲染文档出错: ${escapeHtml(err.message)}</div>`;
     }
   }
 
@@ -837,7 +842,7 @@
       <div style="height:44px;background:#ffffff;border-bottom:1px solid #e0e0e0;display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:#1f1f1f;flex-shrink:0;">
         <div style="display:flex;align-items:center;gap:10px;">
           <span style="font-size:16px;">📽️</span>
-          <span style="font-weight:600;font-size:13px;color:#f28b82;">${fileName}</span>
+          <span style="font-weight:600;font-size:13px;color:#f28b82;">${escapeHtml(fileName)}</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <button id="pptx-zoom-out" title="缩小" style="background:#f8f9fa;border:1px solid #dadce0;color:#1f1f1f;padding:4px 9px;border-radius:4px;cursor:pointer;font-size:14px;">−</button>
@@ -940,7 +945,7 @@
       };
       window.addEventListener('keydown', handleKeyDown);
     } catch (err) {
-      canvas.parentElement.innerHTML = `<div style="color:#f28b82;padding:20px;">渲染幻灯片出错: ${err.message}</div>`;
+      if (canvas.parentElement) canvas.parentElement.innerHTML = `<div style="color:#f28b82;padding:20px;">渲染幻灯片出错: ${escapeHtml(err.message)}</div>`;
     }
   }
 
@@ -969,7 +974,7 @@ async function renderPdf(host, filePath, options = {}) {
       <div style="flex:1;display:flex;align-items:center;justify-content:center;font-size:14px;color:#9aa0a6;">
         <div style="display:flex;align-items:center;gap:10px;">
           <div style="width:18px;height:18px;border:2px solid #e06c75;border-top-color:transparent;border-radius:50%;animation:spin 1s linear infinite;"></div>
-          <span>正在装载极速 PDF 引擎 (${fileName})...</span>
+          <span>正在装载极速 PDF 引擎 (${escapeHtml(fileName)})...</span>
         </div>
       </div>
       <style>@keyframes spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }</style>
@@ -997,7 +1002,7 @@ async function renderPdf(host, filePath, options = {}) {
     }
     if (!isCurrent()) return;
     if (!bytes) {
-      host.innerHTML = `<div style="padding:20px;color:#f28b82;">无法读取文件: ${filePath}</div>`;
+      host.innerHTML = `<div style="padding:20px;color:#f28b82;">无法读取文件: ${escapeHtml(filePath)}</div>`;
       return;
     }
 
@@ -1054,7 +1059,7 @@ async function renderPdf(host, filePath, options = {}) {
       doc.__agReleaseWorker = () => { ownedWorker.destroy(); ownedPort.terminate(); };
     } catch (err) {
       ownedWorker?.destroy(); ownedPort?.terminate();
-      host.innerHTML = `<div style="padding:20px;color:#f28b82;">解析 PDF 文档失败: ${err.message}</div>`;
+      host.innerHTML = `<div style="padding:20px;color:#f28b82;">解析 PDF 文档失败: ${escapeHtml(err.message)}</div>`;
       return;
     }
 
@@ -2386,7 +2391,7 @@ async function renderPdf(host, filePath, options = {}) {
         const row = document.createElement('div');
         row.className = 'ag-pdf-outline-entry';
         row.style.paddingLeft = (depth * 12 + 6) + 'px';
-        row.innerHTML = `<span style="color:#80868b;font-size:9px;">${item.items && item.items.length > 0 ? '▶' : '•'}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${item.title}">${item.title}</span>`;
+        row.innerHTML = `<span style="color:#80868b;font-size:9px;">${item.items && item.items.length > 0 ? '▶' : '•'}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>`;
         
         row.onclick = async () => {
           try {
@@ -3312,14 +3317,20 @@ async function renderPdf(host, filePath, options = {}) {
 // PDF is always handled exclusively by our High-Performance Engine
     try { localStorage.removeItem('antigravity_pdf_engine_mode'); } catch(e) {}
 
-    if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
-      await renderSpreadsheet(host, filePath, ext);
-    } else if (ext === 'docx') {
-      await renderDocx(host, filePath);
-    } else if (ext === 'pptx') {
-      await renderPptx(host, filePath);
-    } else if (ext === 'pdf') {
-      await renderPdf(host, filePath);
+    try {
+      if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
+        await renderSpreadsheet(host, filePath, ext);
+      } else if (ext === 'docx') {
+        await renderDocx(host, filePath);
+      } else if (ext === 'pptx') {
+        await renderPptx(host, filePath);
+      } else if (ext === 'pdf') {
+        await renderPdf(host, filePath);
+      }
+    } catch (error) {
+      if (!routerDisposed && filePath === _lastMountedPath) {
+        host.innerHTML = `<div style="padding:20px;color:#d93025;">无法加载预览：${escapeHtml(error.message)}</div>`;
+      }
     }
   }
 

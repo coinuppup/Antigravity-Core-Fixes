@@ -70,7 +70,14 @@
     return folder ? {path: folder.path, name: project.name + ' / ' + folder.name} :
       navigation.home ? {path: navigation.home, name: '主目录'} : null;
   };
-  const parentPath = value => value === '/' ? '/' : value.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
+  const folderName = value => value.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || value;
+  const parentPath = value => {
+    const separator = /^[a-z]:\\/i.test(value) ? '\\' : '/';
+    const normalized = value.replaceAll('\\', '/');
+    const parent = normalized.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
+    const rooted = /^[a-z]:$/i.test(parent) ? parent + '/' : parent;
+    return separator === '\\' ? rooted.replaceAll('/', '\\') : rooted;
+  };
 
   const positionKey = 'ag-floating-files-position';
   let savedPosition = null;
@@ -206,7 +213,7 @@
   function syncVisibility() {
     locationButton.textContent = (selected?.name || '选择目录') + ' ▾';
     locationButton.title = selected?.path || '选择浏览目录';
-    upButton.disabled = !selected || selected.path === '/';
+    upButton.disabled = !selected || parentPath(selected.path) === selected.path;
   }
 
   function select(dir, name) {
@@ -214,7 +221,7 @@
       const fallback = defaultFolder();
       if (fallback) { dir = fallback.path; name = fallback.name; }
     }
-    selected = dir ? {path: dir, name: name || dir.split('/').pop() || '/'} : null;
+    selected = dir ? {path: dir, name: name || folderName(dir)} : null;
     searchInput.value = '';
     menu.hidden = true;
     const token = ++generation;
@@ -238,7 +245,8 @@
     };
     option('当前项目目录', '浏览当前页面所选项目', () => select(null));
     option('主目录', navigation.home, () => select(navigation.home, '主目录'));
-    option('文件系统根目录', '/', () => select('/', '/'));
+    const root = navigation.filesystemRoot || '/';
+    option('文件系统根目录', root, () => select(root, root));
     for (const project of navigation.projects) {
       for (const folder of project.folders) {
         option(`${project.name} / ${folder.name}`, folder.path, () => select(folder.path, `${project.name} / ${folder.name}`));
@@ -267,7 +275,7 @@
   }
 
   locationButton.onclick = () => { rebuildMenu(); menu.hidden = !menu.hidden; };
-  upButton.onclick = () => { if (selected) { const path = parentPath(selected.path); select(path, path.split('/').pop() || '/'); } };
+  upButton.onclick = () => { if (selected) { const path = parentPath(selected.path); select(path, folderName(path)); } };
   searchInput.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => void search(), 300); };
   scopeSelect.onchange = () => { if (searchInput.value.trim()) void search(); };
 

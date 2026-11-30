@@ -1,19 +1,25 @@
 # Antigravity Core Fixes
 
-为 Antigravity 桌面端提供 PDF、Office、本地文件预览和工作区交互修复。macOS 版以用户目录插件和独立启动器运行，官方 `/Applications/Antigravity.app` 与 `app.asar` 保持原样。
+Antigravity 窗口内的悬浮文件树可拖动、展开和收起。文件从树中打开到 Antigravity 原有标签栏。Windows 和 macOS 共用这套界面，由安装在用户目录的后台通过仅监听本机的调试端口挂载。
 
-## macOS 安装与更新
+## 安装与管理
 
-需要已安装 `/Applications/Antigravity.app`。在本仓库目录执行：
+需要 Python 3.8+、带 WebSocket 客户端的 Node.js 22+，以及支持后台扩展的 Antigravity 桌面客户端。安装、更新或卸载前请先退出 Antigravity。在仓库根目录执行：
 
-```bash
-python3 scripts/install_mac.py --check
-python3 scripts/install_mac.py
+```text
+Windows: py -3 scripts/manage_panel.py install
+macOS:   python3 scripts/manage_panel.py install
 ```
 
-也可以双击 `Mac 安装或更新.command`。安装脚本把 `plugin/`、`core/` 和所需资源复制到 `~/.gemini/config/plugins/antigravity-core-fixes`，并在仓库目录生成 **Antigravity Core Fixes.app** 启动器。以后从这个启动器打开客户端；直接打开官方 Antigravity 不会加载修复插件。
+也可双击 Windows 的 **一键安装修复.bat** 或 macOS 的 **Mac 安装或更新.command**。程序将原悬浮界面和加载器安装到 `~/.gemini/config/plugins/antigravity-core-fixes-panel`。
 
-官方 App 更新不会覆盖用户目录中的插件。官方版本变化后若出现兼容问题，请先更新本仓库并重新运行安装脚本。插件代码更新后，需要退出并重新打开客户端才能生效。运行中的文件和聊天应先保存，再执行重启。
+## 启动
+
+把安装命令末尾的 `install` 换成 `launch`，即可用本机调试端口启动 Antigravity。也可以使用已带有本机调试参数的 Dashboard 启动快捷方式。进入窗口后，点击悬浮的文件夹图标即可打开文件树。已有旧版 macOS 启动器的用户可改用此启动命令。
+
+将安装命令末尾的 `install` 换成 `status`、`enable`、`disable` 或 `uninstall`，可查询状态或管理插件。挂载日志位于 `~/.gemini/antigravity/sidecar_data/antigravity-core-fixes-panel/panel/logs/sidecar.log`。
+
+DOCX、XLSX、XLS、PPTX、CSV、TSV 和 PDF 在宿主的文件标签中预览，单文件读取上限为 25 MB。系统级文件拖放和窗口启动恢复属于旧版 Electron 主进程运行时。
 
 ## 多文件预览
 
@@ -29,14 +35,12 @@ macOS 版不会把正常的 `file:///Users/...` 路径改成 Windows `c:` 路径
 
 ## 检查与排错
 
-- `python3 scripts/install_mac.py --check`：查看官方版本、插件和启动器是否存在。
-- 启动器日志：`~/Library/Logs/Antigravity Core Fixes/launcher.log`。
-- 若修复未生效，确认是从 **Antigravity Core Fixes.app** 启动，并在更新插件后重启客户端。
-- 要使用不加载插件的官方模式，直接打开 `/Applications/Antigravity.app`。macOS 安装流程不修改官方 App，无需还原 `app.asar`。
+- 如果窗口里没有悬浮图标，先完全退出 Antigravity，再通过带调试参数的启动入口开启，并检查挂载日志。
+- 要停用悬浮界面，执行 `scripts/manage_panel.py disable`。
 
 ## Windows 旧版脚本
 
-仓库仍保留 `一键安装修复.bat`、`一键还原官方原版.bat` 和 `scripts/install.py`，它们属于旧版 Windows 改包流程，**不适用于 macOS 用户目录插件**。请勿在 Mac 上使用这些脚本。
+仓库仍保留旧版 Windows 改包脚本 `scripts/install.py` 和对应的 `一键还原官方原版.bat`，供已有旧版安装恢复使用。新侧栏的卸载入口为 `scripts/manage_panel.py uninstall`。
 
 ---
 

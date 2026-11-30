@@ -1,0 +1,6 @@
+{
+  "name": "antigravity-core-fixes-panel",
+  "display_name": "Antigravity Core Fixes",
+  "description": "在 Antigravity 桌面窗口中加载悬浮文件树和本地文档预览。",
+  "version": "1.1.0"
+}

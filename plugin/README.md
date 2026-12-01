@@ -1,11 +1,12 @@
-# Core Fixes runtime bridge
+# Antigravity Core Fixes
 
-The active installation is the `antigravity-core-fixes-panel` sidecar managed by `scripts/manage_panel.py`. It loads the existing enhancement code into the official renderer through a loopback debugging connection. Official application bundles, executable files, ASAR archives and signatures are not modified.
+Antigravity 桌面增强插件，支持 macOS 和 Windows。
 
-PDF and Markdown stay with the native host renderer. Existing native selections and annotation workflows are not replaced by a plugin workbench.
+- PDF、Markdown 使用官方原生渲染，保留原生框选、标注和评论交互。
+- 文件树、跨项目浏览、目录展开、搜索和文件变化监听。
+- 文件与目录拖入输入框，文件路径复制、文件定位和文件剪贴板。
+- 文件标签右键菜单及批量关闭。
+- Proceed 草稿合并和聊天交互增强。
+- 图片查看增强，以及 Excel、CSV、TSV、Word、PowerPoint 预览。
 
-The old main-process/preload/IPC loaders have been removed. The installer copies only `runtime/navigation.cjs` and the four active renderer modules. No authentication or model reverse-proxy service is part of this plugin.
-
-Official plugin discovery and sidecar lifecycle are supported extension mechanisms. Native tab menus, draft merge and Office/image integration still use CDP and host DOM/internal methods; official support for those bridges is **unconfirmed**. This installation makes no account-safety guarantee.
-
-`runtime-capabilities.json` records the boundary and feature-by-feature interface classification. Run `python3 scripts/manage_panel.py audit` in the source checkout for a read-only check against the installed runtime. `harden-dashboard` directly deletes the dormant legacy patch tool from an installed Dashboard without backing it up or restoring it on failure. Only settings/receipt changes retain transaction backups; its inline UI and metrics are preserved. Re-run both commands after updating Dashboard; third-party updates are not automatically reviewed by this project.
+通过用户级 Sidecar 运行，安装与启动流程不改写官方安装包或签名。部分增强使用本机运行时桥接，官方支持范围尚未确认；功能依赖记录在 `runtime-capabilities.json` 中。

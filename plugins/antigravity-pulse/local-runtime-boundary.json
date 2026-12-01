@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "officialBundleWrites": false,
+  "legacyPatchToolRemoved": true,
+  "rendererBridgeOfficialSupport": "unconfirmed",
+  "internalRpcOfficialSupport": "unconfirmed",
+  "accountSafetyGuarantee": false,
+  "reviewAgainAfterDashboardUpdate": true
+}

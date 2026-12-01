@@ -1,6 +1,7 @@
 {
   "name": "antigravity-core-fixes-panel",
-  "display_name": "Antigravity Core Fixes",
-  "description": "在 Antigravity 桌面窗口中加载悬浮文件树和本地文档预览。",
-  "version": "1.1.0"
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "displayName": "Antigravity Core Fixes",
+  "description": "PDF/Markdown 使用官方原生渲染；保留本机界面增强，运行时桥接的官方支持范围尚未确认。",
+  "version": "1.2.1"
 }

@@ -9980,26 +9980,6 @@
 
 
 
-        // Ensure Overview Card Files row clearly reflects Workspace
-
-        try {
-
-          const filesLabel = document.querySelector('[data-testid="overview-panel-row-files"] span.agy-hover-label');
-
-          if (filesLabel && !filesLabel.innerText.includes('工作区')) {
-
-            filesLabel.innerText = 'Workspace (工作区)';
-
-          }
-
-        } catch (e) {}
-
-
-
-
-
-
-
         closeBtn.className = customizeBtn.className + ' ml-1 cursor-pointer';
 
 
@@ -15911,42 +15891,6 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
             }).catch(() => {});
 
           }
-
-
-
-          // In project mode: dynamically heal stale DOM treeitem labels if present
-
-          try {
-
-            const treeItems = document.querySelectorAll('[role="treeitem"]');
-
-            for (const item of treeItems) {
-
-              const itemUri = item.getAttribute('data-uri') || '';
-
-              if (itemUri.includes('%E6%8A%A5%E9%94%80%E7%9B%B8%E5%85%B3')) {
-
-                const fixedUri = itemUri.replace(/%E6%8A%A5%E9%94%80%E7%9B%B8%E5%85%B3/g, '%E5%9B%A2%E9%98%9F%E8%B4%A2%E5%8A%A1%E7%9B%B8%E5%85%B3');
-
-                item.setAttribute('data-uri', fixedUri);
-
-              }
-
-              const labelEl = item.querySelector('.truncate, span');
-
-              if (labelEl && labelEl.innerText.trim() === '报销相关') {
-
-                labelEl.innerText = '团队财务相关';
-
-              } else if (item.innerText && item.innerText.trim() === '报销相关') {
-
-                item.innerText = '团队财务相关';
-
-              }
-
-            }
-
-          } catch(e) {}
 
 
 

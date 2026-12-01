@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from network_proxy import launch_environment, with_macos_environment
+from runtime_policy import runtime_audit, harden_dashboard
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
@@ -24,6 +26,7 @@ ASSETS = (
     'chart.umd.min.js',
     'Chart.js.LICENSE.md',
 )
+CORE_MODULES = ('desktop_compat.js', 'office_router.js', 'chat_enhancer.js', 'cross_project_tree.js')
 
 
 def read_json(path):
@@ -78,10 +81,15 @@ def install():
         staging = Path(work) / 'new'
         backup = Path(work) / 'previous'
         shutil.copytree(SOURCE / 'plugin' / 'sidecars', staging / 'sidecars')
-        shutil.copytree(SOURCE / 'core', staging / 'core')
+        (staging / 'core').mkdir()
+        for module in CORE_MODULES:
+            shutil.copy2(SOURCE / 'core' / module, staging / 'core' / module)
         (staging / 'runtime').mkdir()
         shutil.copy2(SOURCE / 'plugin' / 'runtime' / 'navigation.cjs', staging / 'runtime' / 'navigation.cjs')
         shutil.copy2(SOURCE / 'plugin' / 'panel.json', staging / 'plugin.json')
+        shutil.copy2(SOURCE / 'plugin' / 'runtime-capabilities.json', staging / 'runtime-capabilities.json')
+        shutil.copy2(SOURCE / 'plugin' / 'README.md', staging / 'README.md')
+        (staging / 'runtime-settings.json').write_text(json.dumps({'pythonExecutable': sys.executable}, ensure_ascii=False), encoding='utf-8')
         (staging / 'assets').mkdir()
         for asset in ASSETS:
             shutil.copy2(SOURCE / 'assets' / asset, staging / 'assets' / asset)
@@ -106,6 +114,11 @@ def set_enabled(enabled):
         raise ValueError('Install Core Fixes before changing its state.')
     config = current_config()
     config['plugins'].setdefault(PLUGIN_NAME, {})['enabled'] = enabled
+    config.setdefault('sidecars', {}).setdefault(PLUGIN_NAME + '/panel', {})['enabled'] = enabled
+    # Never load the old Inspector/preload runtime at the same time.
+    if enabled:
+        config['plugins'].setdefault('antigravity-core-fixes', {})['enabled'] = False
+        config['sidecars'].setdefault('antigravity-core-fixes/panel', {})['enabled'] = False
     save_config(config)
 
 
@@ -120,6 +133,7 @@ def uninstall():
             DESTINATION.rename(removed)
         try:
             config['plugins'].pop(PLUGIN_NAME, None)
+            config.get('sidecars', {}).pop(PLUGIN_NAME + '/panel', None)
             save_config(config)
         except BaseException:
             if present:
@@ -127,36 +141,59 @@ def uninstall():
             raise
 
 
-def launch():
-    if sys.platform == 'win32':
-        exe = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData' / 'Local')) / 'Programs' / 'Antigravity' / 'Antigravity.exe'
-        options = {'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-    elif sys.platform == 'darwin':
-        relative = Path('Antigravity.app/Contents/MacOS/Antigravity')
-        candidates = [Path('/Applications') / relative, Path.home() / 'Applications' / relative]
-        exe = next((candidate for candidate in candidates if candidate.is_file()), candidates[0])
-        options = {'start_new_session': True}
-    else:
-        raise ValueError('This launcher supports Windows and macOS.')
-    if not exe.is_file():
-        raise ValueError(f'Antigravity executable not found: {exe}')
-    env = dict(os.environ)
-    env.pop('ELECTRON_RUN_AS_NODE', None)
+def launch_command(platform=None, environ=None, home=None, bridge=True):
+    platform = platform or sys.platform
+    environ = os.environ if environ is None else environ
+    home = Path.home() if home is None else Path(home)
+    flags = ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'] if bridge else []
+    if platform == 'win32':
+        import ntpath
+        candidates = [ntpath.join(environ['LOCALAPPDATA'], 'Programs', 'Antigravity', 'Antigravity.exe')] if environ.get('LOCALAPPDATA') else []
+        candidates += [ntpath.join(environ[key], 'Antigravity', 'Antigravity.exe') for key in ('ProgramFiles', 'ProgramFiles(x86)') if environ.get(key)]
+        exe = next((candidate for candidate in candidates if Path(candidate).is_file()), None)
+        if not exe:
+            raise ValueError('Antigravity.exe not found. Install the official application first.')
+        return [exe, *flags]
+    if platform == 'darwin':
+        candidates = [Path('/Applications/Antigravity.app'), home / 'Applications/Antigravity.app']
+        app = next((candidate for candidate in candidates if (candidate / 'Contents/MacOS/Antigravity').is_file()), None)
+        if not app:
+            raise ValueError('Antigravity.app not found. Install the official application first.')
+        # LaunchServices retains the official bundle identity and icon.
+        return ['/usr/bin/open', '-a', str(app), *(['--args', *flags] if flags else [])]
+    raise ValueError('This launcher supports Windows and macOS.')
+
+
+def launch(bridge=True):
+    command = launch_command(bridge=bridge)
+    options = {'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == 'win32' else {'start_new_session': True}
+    env = launch_environment()
+    if sys.platform == 'darwin':
+        command = with_macos_environment(command, env)
     subprocess.Popen(
-        [str(exe), '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1'],
-        cwd=exe.parent, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        command,
+        env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL, **options,
     )
-    print('Started Antigravity with local renderer integration.')
+    print('已提交官方应用启动请求；未改写安装包或接管登录；网络代理沿用现有环境/系统设置。')
+    if not bridge:
+        return
+    print('如果 Antigravity 已经运行，请保存工作并完全退出后再运行 launch。此命令不会强制重启。')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'launch'))
+    parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native'))
     action = parser.parse_args().action
     try:
-        if action == 'launch':
-            launch()
+        if action == 'audit':
+            print(json.dumps(runtime_audit(SOURCE, DESTINATION), ensure_ascii=False, indent=2))
+            return 0
+        if action == 'harden-dashboard':
+            print(json.dumps(harden_dashboard(), ensure_ascii=False, indent=2))
+            return 0
+        if action in ('launch', 'launch-native'):
+            launch(bridge=action == 'launch')
             return 0
         if action == 'install':
             install()
@@ -170,6 +207,11 @@ def main():
             'installed': present,
             'enabled': present and entry.get('enabled', True),
             'directory': str(DESTINATION),
+            'runtime': 'loopback renderer bridge',
+            'nativePdf': True,
+            'nativeMarkdown': True,
+            'officialRendererBridgeSupport': 'unconfirmed',
+            'accountSafetyGuarantee': False,
         }, ensure_ascii=False, indent=2))
         if action != 'status':
             print('Restart Antigravity to reload the extension list.')

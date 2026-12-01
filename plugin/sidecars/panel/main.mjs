@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Renderer } from './cdp.mjs';
 import { dispatch } from './files.mjs';
+import { createNativeData } from './native-data.mjs';
 
 const plugin = 'antigravity-core-fixes-panel';
 const config = join(homedir(), '.gemini', 'config', 'config.json');
@@ -15,6 +16,7 @@ const assets = new Set(['jszip.min.js', 'xlsx.full.min.js', 'docx-preview.min.js
 const modules = await Promise.all(['desktop_compat.js', 'office_router.js', 'chat_enhancer.js', 'cross_project_tree.js']
   .map(name => readFile(new URL('../../core/' + name, import.meta.url), 'utf8')));
 const sessions = new Map();
+const runtimeSettings = JSON.parse(await readFile(new URL('../../runtime-settings.json',import.meta.url),'utf8').catch(()=>'{}'));
 
 function rendererBridge(name, origin) {
   if (window.top !== window || location.origin !== origin) return;
@@ -23,6 +25,7 @@ function rendererBridge(name, origin) {
   const send = window[name];
   if (typeof send !== 'function') return;
   const pending = new Map();
+  const listeners = new Set();
   let sequence = 0;
   function call(method, ...args) {
     if (pending.size >= 8) return Promise.reject(Error('文件请求过多'));
@@ -49,10 +52,19 @@ function rendererBridge(name, origin) {
     readFileText: path => call('readFileText', path),
     getOfficeViewerAsset: asset => call('getOfficeViewerAsset', asset),
     revealInExplorer: path => call('revealInExplorer', path),
+    getConversationTurns: id => call('getConversationTurns', id),
+    getConversationWorkspace: (id,sectionId) => call('getConversationWorkspace', id,sectionId),
+    resolveFilePath: path => call('resolveFilePath', path),
+    copyFilesToClipboard: paths => call('copyFilesToClipboard', paths),
+    focusWindow: () => call('focusWindow'),
+    watchWorkspace: path => call('watchWorkspace', path),
+    unwatchWorkspace: () => call('unwatchWorkspace'),
+    onWorkspaceChanged: callback => { listeners.add(callback); return () => listeners.delete(callback); },
   });
   window.antigravityFS = api;
   window.__agcfRenderer = {
     owner: name,
+    workspaceChanged(value) { for(const listener of listeners){try{listener(value);}catch{}} },
     complete(id, error, value) {
       const request = pending.get(id);
       if (!request) return;
@@ -70,6 +82,7 @@ function rendererBridge(name, origin) {
         request.reject(Error('Core Fixes 已停用'));
       }
       pending.clear();
+      listeners.clear();
       if (window.antigravityFS === api) delete window.antigravityFS;
       delete window.__agcfRenderer;
     },
@@ -104,6 +117,10 @@ async function handleCall(session, event) {
       }
       const source = await readFile(new URL('../../assets/' + asset, import.meta.url), 'utf8');
       await evaluate(session, current, source + '\n;void 0;');
+    } else if(request.method === 'focusWindow') {
+      await session.renderer.send('Page.bringToFront');value=true;
+    } else if(session.nativeData.has(request.method)) {
+      value=await session.nativeData.dispatch(request.method,request.args);
     } else {
       value = await dispatch(request.method, request.args);
     }
@@ -124,6 +141,9 @@ async function handleCall(session, event) {
 
 function sessionFor(target) {
   const session = { contexts: new Map(), mounted: null, requests: 0 };
+  session.nativeData=createNativeData({python:runtimeSettings.pythonExecutable,notify:async value=>{
+    if(session.mounted)await evaluate(session,session.mounted,`if(window.__agcfRenderer?.owner===${JSON.stringify(binding)})window.__agcfRenderer.workspaceChanged(${JSON.stringify(value)});`);
+  }});
   session.renderer = new Renderer(target.webSocketDebuggerUrl, message => {
     const params = message.params;
     if (message.method === 'Runtime.executionContextCreated' && params.context.auxData?.isDefault) {
@@ -166,6 +186,7 @@ async function detach(session) {
       `if (window.__agcfRenderer?.owner === ${JSON.stringify(binding)}) window.__agcfRenderer.dispose();`);
     await session.renderer.send('Runtime.removeBinding', { name: binding });
   } catch {}
+  session.nativeData.dispose();
   session.renderer.close();
 }
 

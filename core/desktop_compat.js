@@ -7,16 +7,10 @@
     imageViewer: true,
     proceedEnhancer: true,
     quoteShortcutAlias: false,
-    nativeWorkspaceTree: true
+    nativeWorkspaceTree: true,
+    nativePdf: true,
+    nativeMarkdown: true
   });
-  // The official frontend still gates PDF host creation behind this setting.
-  // Only enable that host; do not replace module loading or eager-start workers.
-  try {
-    const key = 'jetski.developer.customFlagOverrides';
-    const flags = JSON.parse(localStorage.getItem(key) || '{}');
-    if (!flags['enable-pdf-viewer']) {
-      flags['enable-pdf-viewer'] = true;
-      localStorage.setItem(key, JSON.stringify(flags));
-    }
-  } catch (_) {}
+  // Native PDF/Markdown rendering, selection and annotation stay owned by the host.
+  // Do not persist developer-flag overrides in the official client's storage.
 })();

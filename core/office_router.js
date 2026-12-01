@@ -1,6 +1,7 @@
 /**
  * Antigravity Native Office & Data High-Fidelity Viewer Router
- * Supports: .xlsx, .xls, .csv, .tsv, .docx, .pptx, .pdf
+ * Active formats: .xlsx, .xls, .csv, .tsv, .docx, .pptx.
+ * PDF/Markdown belong to the official renderer; the legacy PDF code is dormant.
  * 100% Client-Side, In-Place Replacement for Monaco binary view.
  * 2026-10-22-pptx-jszip-fix-v2
  */
@@ -249,7 +250,10 @@
   }
 
   function isOfficeOrData(ext) {
-    return ['xlsx', 'xls', 'csv', 'tsv', 'docx', 'pptx', 'pdf'].includes(ext);
+    // Fail closed even if the compatibility profile has not loaded or changes.
+    // Native selections, annotations and Markdown rendering stay with the host.
+    if (['pdf', 'md', 'markdown'].includes(ext)) return false;
+    return ['xlsx', 'xls', 'csv', 'tsv', 'docx', 'pptx'].includes(ext);
   }
 
   function execGlobal(code) {

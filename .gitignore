@@ -14,3 +14,28 @@ __pycache__/
 *.log
 *.tmp
 *.swp
+
+# Local verification scripts (existing tracked tests remain tracked)
+/tests/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage/
+
+# Local editor/project settings
+.idea/
+.vscode/
+
+# Dependency/build output and temporary backups
+node_modules/
+/dist/
+/build/
+*.bak
+*.orig
+*.rej
+
+# Local credentials; keep templates shareable
+.env
+.env.*
+!.env.example

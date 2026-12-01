@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Antigravity Dashboard</title>
+  <link rel="stylesheet" href="/theme.css?v=sidebar-layout-3">
+  <link rel="stylesheet" href="/styles.css?v=sidebar-layout-3">
+  <script src="/preload.js"></script>
+  <script defer src="/app.js?v=sidebar-layout-3"></script>
+</head>
+<body>
+  <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="gauge" viewBox="0 0 16 16"><path d="M3 12a6 6 0 1 1 10 0M8 9l3-4"/></symbol>
+    <symbol id="cache" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 2 10 2 10 0V4M3 8c0 2 10 2 10 0"/></symbol>
+    <symbol id="clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 4.7v3.6l2.3 1.4"/></symbol>
+    <symbol id="calendar" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M5 2v3m6-3v3M3 7h10"/></symbol>
+    <symbol id="refresh" viewBox="0 0 16 16"><path d="M12.8 6a5.1 5.1 0 1 0 .1 4M12.8 2.5V6H9.2"/></symbol>
+    <symbol id="pulse" viewBox="0 0 16 16"><path d="M1 8h4l2-5 3 10 2-5h3"/></symbol>
+    <symbol id="cat" viewBox="0 0 16 16"><path d="M3 13.5V5.5l2-3.5 2.4 2.6h1.2L11 2l2 3.5v8z"/><path d="M6.2 8.6v.6M9.8 8.6v.6M7.3 11h1.4"/></symbol>
+  </svg>
+  <main class="widget" data-i18n-aria="strip" aria-label="Antigravity Dashboard statistics">
+    <header class="widget-header">
+      <div class="brand"><svg class="icon"><use href="#pulse"/></svg><span id="panel-name">Antigravity Dashboard</span><span class="connection-dot" id="connection-dot"></span><span class="version-tag" id="panel-version" hidden></span></div>
+      <div class="header-controls">
+        <label class="sr-only" for="quota-group"><span data-i18n="group">Quota group</span></label>
+        <button class="icon-button" id="host-i18n-toggle" type="button" data-host-i18n-toggle="true" aria-pressed="false" aria-label="Host UI Chinese" title="Enable Host UI Chinese">汉</button><button class="icon-button" id="language-toggle" type="button" data-i18n-aria="language" aria-label="Language" title="Switch to Chinese">EN</button><select id="quota-group" data-i18n-aria="group" aria-label="Quota group"><option value=""><span data-i18n="loadingQuota">Loading quota…</span></option></select>
+        <button class="icon-button" id="refresh-button" type="button" data-i18n-aria="refreshStats" aria-label="Refresh statistics" title="Refresh statistics"><svg class="icon"><use href="#refresh"/></svg></button>
+      </div>
+    </header>
+    <div class="panel-subbar">
+      <div class="panel-view-switch" role="tablist" data-i18n-aria="panelViewSwitch" aria-label="Panel view">
+        <button class="panel-view-tab" id="view-session-tab" type="button" role="tab" data-panel-view="session" aria-selected="true" tabindex="0" data-i18n="panelViewSession">Session</button>
+        <button class="panel-view-tab" id="view-insights-tab" type="button" role="tab" data-panel-view="insights" aria-selected="false" tabindex="-1" data-i18n="panelViewInsights">Insights</button>
+        <button class="panel-view-tab" id="view-activity-tab" type="button" role="tab" data-panel-view="activity" aria-selected="false" tabindex="-1" data-i18n="panelViewActivity">Daily/Weekly</button>
+        <button class="panel-view-tab" id="view-models-tab" type="button" role="tab" data-panel-view="models" aria-selected="false" tabindex="-1" data-i18n="panelViewModels">By model</button>
+      </div>
+      <div class="sampled-model">
+        <span class="sr-only" data-i18n="contextModel">Sampled model</span>
+        <button class="route-pill" id="strip-route-pill" type="button" hidden></button>
+        <span id="strip-model">—</span>
+        <button class="mini-pill-btn" id="strip-session-reset" type="button" data-i18n-aria="panelResetSession" hidden>×</button>
+        <span class="credits-badge" id="account-credits-badge" hidden></span>
+      </div>
+    </div>
+    <nav class="status-strip" id="session-status-strip" role="tablist" data-i18n-aria="panelDetails" aria-label="Metric details">
+      <button class="metric-chip" id="speed-tab" type="button" role="tab" data-card="speed" aria-controls="speed-card" aria-selected="true" tabindex="0">
+        <span class="metric-label"><svg class="icon"><use href="#gauge"/></svg><span data-i18n="panelSpeed">Speed</span></span>
+        <span class="chip-primary"><strong id="strip-tps">—</strong><span class="unit">tok/s</span></span><span class="chip-secondary" id="session-steps">—</span>
+      </button>
+      <button class="metric-chip" id="cache-tab" type="button" role="tab" data-card="cache" aria-controls="cache-card" aria-selected="false" tabindex="-1">
+        <span class="metric-label"><svg class="icon"><use href="#cache"/></svg><span data-i18n="panelCache">Token · Cache</span></span>
+        <span class="chip-primary"><strong id="strip-cache-total"><span id="strip-cache-total-num">—</span><span class="unit"> tok</span></strong></span><span class="chip-secondary"><span data-i18n="cache">Cache hit</span> <span id="strip-cache">—</span></span>
+      </button>
+      <button class="metric-chip" id="quota-tab" type="button" role="tab" data-card="quota" aria-controls="quota-card" aria-selected="false" tabindex="-1">
+        <span class="metric-label"><svg class="icon"><use href="#clock"/></svg><span data-i18n="panelQuota">Quota</span></span>
+        <span class="chip-primary"><strong id="strip-quota">—</strong><span class="unit" id="strip-quota-unit">5h</span></span><span class="chip-secondary" id="strip-quota-sub">—</span>
+      </button>
+      <button class="metric-chip" id="context-tab" type="button" role="tab" data-card="context" aria-controls="context-card" aria-selected="false" tabindex="-1">
+        <span class="metric-label"><svg class="icon"><use href="#gauge"/></svg><span data-i18n="panelContext">Context</span></span>
+        <span class="chip-primary"><strong id="strip-context">—</strong><span class="unit" data-i18n="panelUsed">used</span></span><span class="chip-secondary" id="strip-context-size">—</span>
+      </button>
+    </nav>
+    <section class="card-stage" id="session-card-stage" data-i18n-aria="panelDetails" aria-label="Metric details">
+      <article class="detail-card" id="speed-card" role="tabpanel" tabindex="0" aria-labelledby="speed-tab">
+        <div class="hero-row" id="speed-hero-row">
+          <div class="hero-main" id="speed-hero-main">
+            <div class="hero-label"><svg class="icon"><use id="speed-hero-icon" href="#gauge"/></svg><span data-i18n="latestSpeed">Latest decode</span></div>
+            <div class="hero-rate-wrap">
+              <div class="hero-value"><strong id="latest-tps">—</strong><span class="hero-unit" id="panel-latest-unit">tok/s</span></div>
+              <div class="hero-sub" id="latest-sub" hidden></div>
+            </div>
+          </div>
+          <svg class="panel-speed-trail" id="panel-speed-trail" viewBox="0 0 120 44" aria-hidden="true"></svg>
+          <div class="style-toggle" role="group" data-i18n-aria="speedStyle" aria-label="Speed card style"><button class="style-toggle-button" type="button" id="speed-style-minimal" data-speed-style-choice="minimal"><svg class="icon"><use href="#pulse"/></svg></button><button class="style-toggle-button" type="button" id="speed-style-cat" data-speed-style-choice="cat"><svg class="icon"><use href="#cat"/></svg></button></div>
+        </div>
+        <dl class="stats-grid speed-stats">
+          <div id="session-speed-cell"><dt><span data-i18n="sessionAvg">Session decode</span></dt><dd><strong id="session-tps">—</strong><span class="stat-unit" id="panel-session-unit"> tok/s</span></dd></div>
+          <div id="e2e-speed-cell"><dt><span data-i18n="e2eSpeed">E2E speed</span></dt><dd><strong id="e2e-tps">—</strong><span class="stat-unit" id="panel-e2e-unit"> tok/s</span></dd></div>
+          <div id="ttft-cell"><dt><span data-i18n="ttftShort">TTFT (P50 / Last)</span></dt><dd><strong id="ttft">—</strong><span class="ttft-latest" id="ttft-latest"></span></dd></div>
+          <div id="peak-speed-cell"><dt><span data-i18n="peakSpeed">Peak decode</span></dt><dd><strong id="peak-tps">—</strong><span class="stat-unit"> tok/s</span></dd></div>
+        </dl>
+        <div class="speed-meta">
+          <div class="speed-meta-row"><span id="speed-times">—</span><span id="token-detail">—</span></div>
+          <div class="speed-meta-row"><span id="model-time" hidden>—</span><span id="tool-time" hidden>—</span><span id="speed-basis-tag"></span><span id="request-count">— samples</span></div>
+        </div>
+      </article>
+      <article class="detail-card" id="cache-card" role="tabpanel" tabindex="0" aria-labelledby="cache-tab" hidden>
+        <div class="hero-row cache-hero">
+          <div class="hero-main">
+            <div class="hero-label"><svg class="icon"><use href="#cache"/></svg><span data-i18n="panelCache">Token · Cache</span></div>
+            <div class="hero-value"><strong id="cache-coverage">—</strong><span class="hero-unit" id="cache-coverage-unit">toks</span><span class="rate-pill"><span class="rate-pill-label" data-i18n="cacheHitRateColon">Cache hit rate:</span><span id="cache-rate">—</span></span></div>
+          </div>
+        </div>
+        <div class="cache-meter" aria-hidden="true"><i id="cache-seg-read"></i><i id="cache-seg-miss"></i><i id="cache-seg-out"></i></div>
+        <dl class="stats-grid cache-stats"><div id="cache-read-cell"><dt data-i18n="cacheRead">Cache read</dt><dd><strong id="cache-read">—</strong><span class="stat-unit" id="cache-read-unit" hidden> toks</span></dd></div><div id="cache-miss-cell"><dt data-i18n="cacheMiss">Uncached input</dt><dd><strong id="cache-miss">—</strong><span class="stat-unit" id="cache-miss-unit" hidden> toks</span></dd></div><div id="cache-output-cell"><dt data-i18n="cacheOutput">Output</dt><dd><strong id="cache-output">—</strong><span class="stat-unit" id="cache-output-unit" hidden> toks</span></dd></div><div class="span-row" id="cache-write-row" hidden><dt data-i18n="cacheWrite">Cache write</dt><dd id="cache-write">—</dd></div><div class="span-row" id="session-cost-row" hidden><dt data-i18n="estimatedCostLabel">Estimated cost</dt><dd id="session-cost-value">—</dd></div><div class="span-row" id="task-own-row" hidden><dt data-i18n="taskOwn">Current agent</dt><dd id="task-own">—</dd></div><div class="span-row" id="task-subagents-row" hidden><dt id="task-subagents-label"></dt><dd id="task-subagents">—</dd></div></dl><p class="card-footnote" id="cache-note" hidden></p>
+        <details class="breakdown-details" id="orchestrator-breakdown" hidden><summary><span id="orch-phase-label"></span><strong class="breakdown-meta" id="orch-phase-meta"></strong></summary><div class="breakdown-body" id="orch-phase-body"></div></details>
+        <details class="breakdown-details" id="orchestration-breakdown" hidden><summary><span id="orch-summary-label"></span><strong class="breakdown-meta" id="orch-summary-meta"></strong></summary><div class="breakdown-body" id="orch-body"></div></details>
+        <div class="panel-usage-entry" id="panel-usage-entry" hidden>
+          <div class="panel-usage-summary">
+            <div><div class="panel-usage-label" data-i18n="usageToday">Today</div><div class="panel-usage-val"><strong id="panel-usage-today">—</strong><span class="stat-unit" id="panel-usage-today-unit"> toks</span></div></div>
+            <div><div class="panel-usage-label" data-i18n="usageMonth">This month</div><div class="panel-usage-val"><strong id="panel-usage-month">—</strong><span class="stat-unit" id="panel-usage-month-unit"> toks</span></div></div>
+          </div>
+          <div class="panel-usage-actions">
+            <button type="button" class="mini-pill-btn" id="open-panel-activity" data-i18n="usageViewActivity">Daily/Weekly</button>
+            <button type="button" class="mini-pill-btn" id="open-panel-models" data-i18n="usageViewModels">By model</button>
+          </div>
+        </div>
+      </article>
+      <article class="detail-card" id="quota-card" role="tabpanel" tabindex="0" aria-labelledby="quota-tab" hidden>
+        <div class="quota-spotlight-head" id="panel-active-group"><i class="spot-dot" aria-hidden="true"></i><strong class="spot-name" id="panel-group-name">—</strong><span class="pace-badge" id="panel-quota-pace" hidden><i class="pace-dot" aria-hidden="true"></i><span id="panel-quota-pace-text"></span></span></div>
+        <div class="quota-details">
+      <section class="quota-section" id="five-details" role="region" data-i18n-aria="five" aria-label="Five-hour quota">
+        <div class="quota-line"><span class="quota-name"><svg class="icon"><use href="#clock"/></svg><span data-i18n="five">Five-hour quota</span></span><span class="quota-meta"><span class="reset-countdown" id="five-countdown">—</span></span><strong class="quota-balance" id="five-balance">—</strong></div>
+        <div class="quota-track" role="progressbar" data-i18n-aria="five" aria-label="Five-hour quota remaining" id="five-track"><i class="track-actual" id="five-fill"></i></div>
+        <div class="quota-forecast" id="five-forecast" hidden><span class="forecast-main" id="five-forecast-text"></span><span class="usage-hint" id="five-usage" hidden></span></div>
+        <p class="card-footnote quota-note" id="five-note" hidden></p>
+      </section>
+      <section class="quota-section" id="week-details" role="region" data-i18n-aria="week" aria-label="Weekly quota">
+        <div class="quota-line"><span class="quota-name"><svg class="icon"><use href="#calendar"/></svg><span id="week-quota-title" data-i18n="week">Weekly quota</span></span><span class="quota-meta"><span class="reset-countdown" id="week-countdown">—</span></span><strong class="quota-balance" id="week-balance">—</strong></div>
+        <div class="quota-track" role="progressbar" data-i18n-aria="week" aria-label="Weekly quota remaining" id="week-track"><i class="track-actual" id="week-fill"></i></div>
+        <div class="quota-forecast" id="week-forecast" hidden><span class="forecast-main" id="week-forecast-text"></span><span class="usage-hint" id="week-usage" hidden></span></div>
+        <p class="card-footnote quota-note" id="week-note" hidden></p>
+      </section>
+        </div>
+        <div class="quota-siblings" id="panel-quota-siblings" hidden></div>
+      </article>
+      <article class="detail-card" id="context-card" role="tabpanel" tabindex="0" aria-labelledby="context-tab" hidden>
+        <div class="card-heading"><span><svg class="icon"><use href="#gauge"/></svg><span data-i18n="context">Context window</span></span><span class="context-heading-right"><button class="mini-pill-btn" id="context-audit-toggle" type="button" aria-expanded="false" data-i18n="auditButton" hidden>Audit</button><span class="card-tag" id="context-model">—</span></span></div>
+        <div class="context-hero-row"><strong id="context-summary">—</strong><span class="context-hero-meta"><span id="context-tokens">—</span></span></div>
+        <div class="context-submeta-row" id="context-submeta-row" hidden><button type="button" class="context-rounds-pill" id="context-rounds-pill" aria-expanded="false" aria-controls="context-steps-drawer" hidden><span id="context-rounds-pill-text"></span><svg class="rounds-pill-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3"/></svg></button><span class="context-compaction-pill" id="context-compaction-pill" hidden></span><span class="context-bloat-pill" id="context-bloat-pill" hidden></span></div>
+        <div class="steps-drawer" id="context-steps-drawer" hidden></div>
+        <div class="quota-track" role="progressbar" data-i18n-aria="context" id="context-track"><i id="context-fill"></i></div>
+        <section class="context-composition" id="panel-context-composition" hidden>
+          <div class="composition-head">
+            <span data-i18n="compositionTitle">Context composition</span>
+            <span class="composition-head-right">
+              <span class="tag" id="panel-composition-source"></span>
+              <span class="mini-seg" role="group" data-i18n-aria="compositionViewToggle">
+                <button class="mini-seg-btn" id="comp-view-bar" type="button" aria-pressed="true" data-i18n="compositionViewBar">Bar</button>
+                <button class="mini-seg-btn" id="comp-view-list" type="button" aria-pressed="false" data-i18n="compositionViewList">List</button>
+              </span>
+            </span>
+          </div>
+          <div class="composition-meter" id="panel-composition-meter" aria-hidden="true"></div>
+          <div class="composition-legend" id="panel-composition-legend"></div>
+          <div class="token-base-drilldown" id="panel-token-base-drilldown" hidden>
+            <button class="drilldown-toggle" id="token-base-toggle" type="button" aria-expanded="false">
+              <span class="drilldown-toggle-left"><svg class="drilldown-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3 7.5 6l-3 3"/></svg><span id="token-base-toggle-label">Rules &amp; skills config</span></span>
+              <span class="drilldown-summary" id="token-base-toggle-summary"></span>
+            </button>
+            <div class="drilldown-body" id="token-base-tree" hidden></div>
+          </div>
+        </section>
+        <section class="context-composition" id="panel-context-trend" hidden>
+          <div class="composition-head">
+            <span data-i18n="trendTitle">Context trend</span>
+            <span class="composition-head-right">
+              <span class="tag" id="panel-trend-sample"></span>
+              <span class="mini-seg" role="group" data-i18n-aria="trendModeToggle">
+                <button class="mini-seg-btn" id="trend-mode-total" type="button" aria-pressed="true" data-i18n="trendModeTotal">Total</button>
+                <button class="mini-seg-btn" id="trend-mode-delta" type="button" aria-pressed="false" data-i18n="trendModeDelta">Delta</button>
+              </span>
+            </span>
+          </div>
+          <svg id="panel-trend-svg" viewBox="0 0 280 42" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="trend-markers-list" id="panel-trend-markers" hidden></div>
+        </section>
+        <details class="breakdown-details" id="context-breakdown" hidden><summary><span id="ctx-breakdown-label"></span><strong class="breakdown-meta" id="ctx-breakdown-meta"></strong></summary><div class="breakdown-body" id="ctx-breakdown-body"></div></details>
+        <section class="audit-section" id="panel-audit-section" hidden>
+          <div class="audit-head">
+            <div class="audit-tabs" role="tablist" data-i18n-aria="auditTitle">
+              <button class="audit-tab-btn" id="audit-tab-files" type="button" role="tab" data-audit-tab="files" aria-selected="true" data-i18n="auditTabFiles">Files</button>
+              <button class="audit-tab-btn" id="audit-tab-commands" type="button" role="tab" data-audit-tab="commands" aria-selected="false" data-i18n="auditTabCommands">Commands</button>
+              <button class="audit-tab-btn" id="audit-tab-steps" type="button" role="tab" data-audit-tab="steps" aria-selected="false" data-i18n="auditTabSteps">Steps</button>
+            </div>
+            <button class="mini-pill-btn" id="audit-refresh-btn" type="button" data-i18n-aria="refreshStats" aria-label="Refresh statistics">↻</button>
+          </div>
+          <div class="audit-status" id="audit-status" hidden></div>
+          <div class="audit-pane" id="audit-pane-files"></div>
+          <div class="audit-pane" id="audit-pane-commands" hidden></div>
+          <div class="audit-pane" id="audit-pane-steps" hidden>
+            <div class="audit-step-filters" id="audit-step-filters">
+              <button class="mini-pill-btn" type="button" data-step-filter="all" aria-pressed="true" data-i18n="auditFilterAll">All</button>
+              <button class="mini-pill-btn" type="button" data-step-filter="thinking" aria-pressed="false" data-i18n="auditFilterThinking">Thinking</button>
+              <button class="mini-pill-btn" type="button" data-step-filter="tools" aria-pressed="false" data-i18n="auditFilterTools">Tools</button>
+              <button class="mini-pill-btn" type="button" data-step-filter="answer" aria-pressed="false" data-i18n="auditFilterAnswer">Answer</button>
+              <button class="mini-pill-btn" type="button" data-step-filter="user" aria-pressed="false" data-i18n="auditFilterUser">User</button>
+            </div>
+            <div class="audit-steps-list" id="audit-steps-list"></div>
+          </div>
+        </section>
+      </article>
+    </section>
+    <section class="usage-panel-view" id="usage-panel-view" role="tabpanel" aria-labelledby="view-activity-tab" hidden></section>
+    <section class="insights-view" id="insights-view" role="tabpanel" aria-labelledby="view-insights-tab" hidden>
+      <div class="insights-toolbar">
+        <input class="insights-search" id="insights-search" type="search" data-i18n-placeholder="insightsSearchPlaceholder" placeholder="Filter sessions…">
+        <select class="insights-select" id="insights-status-filter">
+          <option value="all" data-i18n="insightsAll">All</option>
+          <option value="active" data-i18n="insightsActive">Active</option>
+          <option value="archived" data-i18n="insightsArchived">Archived</option>
+        </select>
+        <select class="insights-select" id="insights-sort">
+          <option value="recent" data-i18n="insightsSortRecent">Recent</option>
+          <option value="tokens" data-i18n="insightsSortTokens">Total tokens</option>
+          <option value="context" data-i18n="insightsSortContext">Context size</option>
+          <option value="cost" data-i18n="insightsSortCost">Estimated cost</option>
+        </select>
+        <button class="mini-pill-btn" id="insights-refresh-btn" type="button" data-i18n="insightsScan">Rescan</button>
+      </div>
+      <div class="insights-credits-bar" id="insights-credits-bar" hidden></div>
+      <div class="insights-status" id="insights-status" hidden></div>
+      <div class="insights-kpis" id="insights-kpis"></div>
+      <div class="insights-panel" id="insights-7d-section">
+        <div class="insights-panel-head"><span data-i18n="insights7dTitle">Last 7 days</span><span class="tag" id="insights-7d-meta"></span></div>
+        <svg class="insights-7d-svg" id="insights-7d-svg" viewBox="0 0 280 56" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </div>
+      <div class="insights-panel" id="insights-heatmap-section">
+        <div class="insights-panel-head">
+          <span data-i18n="insightsHeatmapTitle">Activity heatmap</span>
+          <span class="mini-seg" role="group">
+            <button class="mini-seg-btn" id="heatmap-metric-sessions" type="button" aria-pressed="true" data-i18n="insightsHeatmapSessions">Sessions</button>
+            <button class="mini-seg-btn" id="heatmap-metric-tokens" type="button" aria-pressed="false" data-i18n="insightsHeatmapTokens">Tokens</button>
+          </span>
+        </div>
+        <div class="insights-heatmap-meta" id="insights-heatmap-meta"></div>
+        <div class="insights-heatmap-board">
+          <div class="insights-heatmap-months" id="insights-heatmap-months" aria-hidden="true"></div>
+          <div class="insights-heatmap-weekdays" id="insights-heatmap-weekdays" aria-hidden="true"></div>
+          <div class="insights-heatmap-grid" id="insights-heatmap-grid"></div>
+        </div>
+        <div class="insights-heatmap-foot">
+          <span class="insights-heatmap-range" id="insights-heatmap-range"></span>
+          <div class="insights-heatmap-scale" id="insights-heatmap-scale" aria-hidden="true">
+            <span data-i18n="insightsHeatmapLess">Less</span>
+            <i class="heatmap-swatch"></i>
+            <i class="heatmap-swatch" data-level="1"></i>
+            <i class="heatmap-swatch" data-level="2"></i>
+            <i class="heatmap-swatch" data-level="3"></i>
+            <i class="heatmap-swatch" data-level="4"></i>
+            <span data-i18n="insightsHeatmapMore">More</span>
+          </div>
+        </div>
+      </div>
+      <div class="insights-panel" id="insights-comp-section">
+        <div class="insights-panel-head"><span data-i18n="insightsCompTitle">Token composition</span><span class="tag" id="insights-comp-meta"></span></div>
+        <div class="composition-meter" id="insights-comp-meter" aria-hidden="true"></div>
+        <div class="composition-legend" id="insights-comp-legend"></div>
+      </div>
+      <div class="insights-dist-grid">
+        <div class="insights-dist-card"><div class="insights-dist-head"><span class="insights-dist-title" data-i18n="insightsProjects">Projects</span><span class="insights-dist-sub" id="insights-dist-projects-sub"></span></div><div class="insights-dist-list" id="insights-dist-projects"></div></div>
+        <div class="insights-dist-card"><div class="insights-dist-head"><span class="insights-dist-title" data-i18n="insightsSkills">Skills loaded</span><span class="insights-dist-sub" id="insights-dist-skills-sub"></span></div><div class="insights-dist-list" id="insights-dist-skills"></div></div>
+        <div class="insights-dist-card"><div class="insights-dist-head"><span class="insights-dist-title" data-i18n="insightsTools">Tools invoked</span><span class="insights-dist-sub" id="insights-dist-tools-sub"></span></div><div class="insights-dist-list" id="insights-dist-tools"></div></div>
+        <div class="insights-dist-card"><div class="insights-dist-head"><span class="insights-dist-title" data-i18n="insightsCommands">Commands run</span><span class="insights-dist-sub" id="insights-dist-commands-sub"></span></div><div class="insights-dist-list" id="insights-dist-commands"></div></div>
+      </div>
+      <div class="insights-panel">
+        <div class="insights-panel-head"><span class="insights-sessions-head-left"><span id="insights-sessions-title">Sessions</span><button class="insights-date-filter" id="insights-date-filter" type="button" hidden></button></span><span class="tag" id="insights-cache-meta"></span></div>
+        <div class="insights-sessions-list" id="insights-sessions-list"></div>
+      </div>
+    </section>
+    <div class="heatmap-tip" id="insights-heatmap-tip" role="status" hidden></div>
+    <div class="health-note" id="health-note" role="status">Waiting for the first update</div>
+    <div class="health-note" id="integration-note" role="status"></div>
+  </main>
+</body>
+</html>

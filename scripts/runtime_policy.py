@@ -68,18 +68,25 @@ def atomic_json(path, value):
         temporary.unlink(missing_ok=True)
 
 
-def dashboard_state(home=None, platform=None, environ=None):
+def dashboard_state(home=None, platform=None, environ=None, allow_readonly_links=False):
     plugin, settings, preferences = dashboard_paths(home, platform, environ)
     if not plugin.exists():
         return {'installed': False}
-    regular_path(plugin / 'plugin.json', plugin)
+    def inspect_plugin_path(path):
+        if allow_readonly_links:
+            # Read-only audit supports a user-managed linked plugin root, but
+            # individual paths must still resolve within that plugin tree.
+            regular_path(path.resolve(), plugin.resolve())
+        else:
+            regular_path(path, plugin)
+    inspect_plugin_path(plugin / 'plugin.json')
     manifest = read_object(plugin / 'plugin.json')
     if manifest.get('name') != 'antigravity-pulse':
         raise ValueError('Unexpected Dashboard identity')
     result = {'installed': True, 'version': manifest.get('version'),
               'rendererBridgeOfficialSupport': 'unconfirmed',
               'internalRpcOfficialSupport': 'unconfirmed'}
-    regular_path(plugin / 'compat/patch-loader.py', plugin)
+    inspect_plugin_path(plugin / 'compat/patch-loader.py')
     result['legacyPatchToolPresent'] = (plugin / 'compat/patch-loader.py').exists()
     for path, keys in ((settings, ('mode', 'autoConfigureLaunch')),
                        (preferences, ('hostUiLocalization', 'autoRelaunchDebug'))):
@@ -163,11 +170,13 @@ def runtime_audit(source, destination, home=None, platform=None, environ=None):
         pairs.append(('sidecars/panel/' + name, 'plugin/sidecars/panel/' + name))
     def same(installed, reviewed):
         try:
-            regular_path(destination / installed, destination)
+            candidate, reviewed_path = destination / installed, source / reviewed
+            if candidate.resolve() != reviewed_path.resolve():
+                regular_path(candidate, destination)
             return hashlib.sha256((destination / installed).read_bytes()).digest() == hashlib.sha256((source / reviewed).read_bytes()).digest()
         except (OSError, ValueError):
             return False
-    dashboard = dashboard_state(home, platform, environ)
+    dashboard = dashboard_state(home, platform, environ, allow_readonly_links=True)
     cleanup_issues = []
     if dashboard.get('installed'):
         for key, expected in (('legacyPatchToolPresent', False), ('mode', 'runtime'),

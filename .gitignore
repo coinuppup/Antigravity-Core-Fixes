@@ -39,3 +39,6 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Machine-local runtime settings
+.local/

@@ -62,8 +62,13 @@ def save_config(config):
         temporary.unlink(missing_ok=True)
 
 
+def managed_source_link():
+    expected = (SOURCE / 'deploy' / PLUGIN_NAME).resolve()
+    return DESTINATION.is_symlink() and DESTINATION.resolve() == expected
+
+
 def installed():
-    if DESTINATION.is_symlink() or DESTINATION.resolve() != PLUGINS.resolve() / PLUGIN_NAME:
+    if not managed_source_link() and (DESTINATION.is_symlink() or DESTINATION.resolve() != PLUGINS.resolve() / PLUGIN_NAME):
         raise ValueError(f'Plugin directory redirects elsewhere: {DESTINATION}')
     if not DESTINATION.exists():
         return False
@@ -76,6 +81,14 @@ def installed():
 def install():
     replace = installed()
     current_config()
+    if managed_source_link():
+        # Preserve the single reviewed source tree instead of restoring copies.
+        settings = SOURCE / '.local' / PLUGIN_NAME / 'runtime-settings.json'
+        if not settings.exists():
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            settings.write_text(json.dumps({'pythonExecutable': sys.executable}, ensure_ascii=False), encoding='utf-8')
+        set_enabled(True)
+        return
     PLUGINS.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='.core-fixes-panel-', dir=CONFIG_ROOT) as work:
         staging = Path(work) / 'new'

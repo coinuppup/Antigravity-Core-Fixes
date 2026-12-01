@@ -58,3 +58,9 @@ Context Dashboard 是独立插件，需另行安装。
 - 插件安装在用户目录，安装与启动流程不改写官方安装包或签名。
 - 登录、凭据续期和模型访问由官方客户端处理；启动器沿用现有网络代理配置。
 - 部分界面增强依赖本机运行时桥接，官方支持范围尚未确认。功能依赖见 [能力清单](plugin/runtime-capabilities.json)，客户端升级后应检查兼容性。
+
+## 同仓库插件与源码部署
+
+`plugins/antigravity-pulse` 保存当前统计面板源码，和 Core Fixes 使用同一个 Git 仓库。旧 antigravity-core-fixes 部署副本已退出使用。
+
+本机源码部署入口为 `deploy/antigravity-core-fixes-panel`，内部资源均为相对软链接；安装目录可以链接到这个入口。机器专用 runtime-settings 位于 `.local/antigravity-core-fixes-panel/runtime-settings.json`，不提交 Git；已有源码链接安装再次执行 install 时保持链接并按需补齐该设置。普通副本安装仍使用原安装流程。Pulse 安装入口直接链接到 `plugins/antigravity-pulse`。

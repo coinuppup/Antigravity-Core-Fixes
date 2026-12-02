@@ -13494,7 +13494,7 @@
 
 
 
-    const timer = setInterval(runCheck, 800);
+    const timer = setInterval(() => {if(!document.hidden && !window.__agcfWorkbench?.isOpen?.())runCheck();}, 800);
 
 
 
@@ -14099,6 +14099,19 @@
     const STYLE_ID = '__antigravity_aux_workspace_style';
 
     const DOCK_ID = '__antigravity_aux_dock';
+    const dockStyleSnapshots = new Map();
+    function setDockStyle(node,property,value){
+      if(!node)return;
+      if(!dockStyleSnapshots.has(node))dockStyleSnapshots.set(node,new Map());
+      const properties=dockStyleSnapshots.get(node);
+      if(!properties.has(property))properties.set(property,{before:node.style[property],applied:value});
+      properties.get(property).applied=value;node.style[property]=value;
+    }
+    function restoreDockStyles(){
+      for(const [node,properties] of dockStyleSnapshots)for(const [property,value] of properties)if(node.style[property]===value.applied)node.style[property]=value.before;
+      dockStyleSnapshots.clear();
+    }
+
 
 
 
@@ -15621,6 +15634,8 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
       if (!/^\/c\/[^/]+/.test(location.pathname)) return false;
 
+      // Official plugin tabs own their content; never add a second workspace dock there.
+      if([...document.querySelectorAll('iframe[src^="plugin://antigravity-core-fixes-panel--"]')].some(frame=>frame.getBoundingClientRect().width>0))return false;
       return !(window.__antigravityEnhancerProfile?.nativeWorkspaceTree &&
 
         document.querySelector('[data-testid="tab-file-tree-sidebar"]'));
@@ -15630,6 +15645,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
     function removeWorkspaceUI() {
+      restoreDockStyles();
 
       document.getElementById(DOCK_ID)?.remove();
 
@@ -15716,6 +15732,8 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
     function updateSidebar() {
+      if([...document.querySelectorAll('iframe[src^="plugin://antigravity-core-fixes-panel--"]')].some(frame=>frame.getBoundingClientRect().width>0)){removeWorkspaceUI();return;}
+      if(document.hidden || window.__agcfWorkbench?.isOpen?.()) return;
       pinFilePreviewTabs();
 
       if (!canEnhanceWorkspace()) {
@@ -15787,6 +15805,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
         const dock = document.getElementById(DOCK_ID);
 
         if (dock) dock.remove();
+        restoreDockStyles();
 
         if (auxBody) {
 
@@ -15953,6 +15972,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
         const dock = document.getElementById(DOCK_ID);
 
         if (dock) dock.remove();
+        restoreDockStyles();
 
         if (auxBody) {
 
@@ -16082,9 +16102,9 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
         // Case C: In newTab__empty or non-artifact Aux view -> attach to dedicated right dock!
 
-        auxBody.style.display = 'flex';
+        setDockStyle(auxBody,'display','flex');
 
-        auxBody.style.flexDirection = 'row';
+        setDockStyle(auxBody,'flexDirection','row');
 
 
 
@@ -16092,13 +16112,13 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
         if (mainContent) {
 
-          mainContent.style.flex = '1 1 0%';
+          setDockStyle(mainContent,'flex','1 1 0%');
 
-          mainContent.style.minWidth = '0';
+          setDockStyle(mainContent,'minWidth','0');
 
-          mainContent.style.height = '100%';
+          setDockStyle(mainContent,'height','100%');
 
-          mainContent.style.order = '1';
+          setDockStyle(mainContent,'order','1');
 
         }
 
@@ -17272,7 +17292,8 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
     let _clickDebounceTimer = null;
 
-    const onUserInteraction = () => {
+    const onUserInteraction = (event) => {
+      if(event?.composedPath?.().some(node=>node instanceof Element && (node.matches('[data-agcf-workbench]')||node.classList.contains('ag-floating-files'))))return;
 
       ensureArtifactSidebarDefaultCollapsed();
 
@@ -19034,7 +19055,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
 
-      return Array.from(document.querySelectorAll('img')).find(img => {
+      return Array.from(document.querySelectorAll('.cursor-crosshair img')).find(img => {
 
 
 
@@ -21507,6 +21528,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
     function checkAndBind() {
+      if(document.hidden || window.__agcfWorkbench?.isOpen?.()) return;
 
 
 
@@ -24536,6 +24558,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
     function enhanceFallbacks() {
+      if(document.hidden || window.__agcfWorkbench?.isOpen?.()) return;
 
       decodeVisibleBreadcrumbs();
 
@@ -24585,7 +24608,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
       // Case 2: Native CreateFile error container
 
-      const showBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText?.includes('Show in File Explorer'));
+      const showBtn = Array.from(document.querySelectorAll('[role="region"][aria-label="File Viewer"] button, .file-viewer-root button, [data-testid="artifact-no-preview"] button')).find(b => b.textContent?.includes('Show in File Explorer'));
 
       if (showBtn) {
 

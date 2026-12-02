@@ -15,8 +15,7 @@ __pycache__/
 *.tmp
 *.swp
 
-# Local verification scripts (existing tracked tests remain tracked)
-/tests/
+# Regression tests and fixtures are versioned; generated test output is ignored.
 .pytest_cache/
 .coverage
 .coverage.*

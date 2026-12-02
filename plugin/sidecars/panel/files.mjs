@@ -3,9 +3,11 @@ import { execFile } from 'node:child_process';
 import { basename, extname, isAbsolute, join, normalize, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import navigation from '../../runtime/navigation.cjs';
+import { inspectFile } from './preview-files.mjs';
+import { gitRead } from './git-reader.mjs';
 
 const maxBytes = 25 * 1024 * 1024;
-const previewTypes = new Set(['.docx', '.pptx', '.xlsx', '.xls', '.csv', '.tsv', '.pdf']);
+const previewTypes = new Set(['.docx', '.pptx', '.xlsx', '.xls', '.csv', '.tsv', '.pdf', '.xlsm', '.ods']);
 const { listNavigationRoots, searchNavigationFiles } = navigation;
 
 function localPath(value) {
@@ -40,13 +42,19 @@ async function readPreview(value, text = false) {
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    return text ? data.toString('utf8', 0, offset) : { base64: data.subarray(0, offset).toString('base64') };
+    if (!text) return { base64: data.subarray(0, offset).toString('base64') };
+    const bytes = data.subarray(0, offset);
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le').replace(/^\uFEFF/,'');
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2, bytes.length - bytes.length % 2)).swap16().toString('utf16le');
+    return bytes.toString('utf8').replace(/^\uFEFF/,'');
   } finally {
     await file.close();
   }
 }
 
 const operations = {
+  inspectFile,
+  gitRead,
   listNavigationRoots: () => {
     const roots = listNavigationRoots();
     return { ...roots, filesystemRoot: parse(roots.home).root };

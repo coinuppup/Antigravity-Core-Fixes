@@ -1,0 +1,25 @@
+# 第三方参考与复用
+
+## Antigravity File Preview
+
+- 上游：https://github.com/rimesekai/antigravity-file-preview
+- 审查版本：92ec9f440051f0bb384c30614e0ce2e0d7092ef5（0.5.4）
+- 许可证：MIT，Copyright (c) 2026 rimesekai。
+- 复用范围：`src/utils/imageLayout.ts` 的旋转与显示尺寸算法，改写为 `core/preview_helpers.js` 中的普通 JavaScript；调整超长图片适应窗口时的最小比例。
+- 测试资源：`examples/file-preview-showcase.pptx` 复制为 `tests/fixtures/preview-upstream.pptx`，用于 PPTX 实际渲染测试。
+- 完整许可：`assets/licenses/antigravity-file-preview-MIT.txt`。
+- 未运行上游安装脚本，也未安装其全套服务、全局规则或替换现有原生查看器。
+
+## 设计调查（未复制源码）
+
+- https://github.com/wdhongtw/antigravity-source-control ：查看其 Git 功能与交互范围。未确认可复用许可证，不复制实现；本仓库的 Git 读取接口独立编写，只提供只读操作。
+- https://github.com/cyth01/antigravity-office-viewer-plugin ：考察原生入口与独立查看器的组合方式，未复制源码。
+
+原仓库现有 SheetJS、JSZip、docx-preview、PptxViewJS 和 Chart.js 保持已有分发；本次没有从网络动态加载脚本或新增 npm 依赖。
+
+
+## 1.4.0 原生右侧标签
+
+对照官方 Sidecars 文档（https://antigravity.google/docs/sidecars）与 MCP Apps 文档（https://antigravity.google/docs/mcp-apps）核对宿主原生侧栏的扩展能力。当前实现使用已安装宿主提供的 Sidecar SDK；不复制 SDK 或改写官方资源。
+
+参考 `wdhongtw/antigravity-source-control` 的 AUX_PANE 视图声明及按文件查看差异的交互方式；参考 `rimesekai/antigravity-file-preview` 的独立侧栏预览方式。新增服务和页面接入为本仓库实现，未复制许可不明的 Source Control 源码。

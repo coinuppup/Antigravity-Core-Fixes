@@ -1,5 +1,7 @@
 /* Browse registered project folders without changing the active conversation. */
 (() => {
+  const previousState=window.__agcfTreeState;
+  const previousOpen = previousState?.open ?? (document.querySelector('.ag-floating-files-drawer')?.hidden === false);
   window.__agCrossProjectTreeCleanup?.();
   const api = window.antigravityFS;
   if (!api?.listNavigationRoots || !api?.readDirEntries) return;
@@ -20,7 +22,7 @@
     .ag-nav-search input{min-width:0;flex:1;padding:5px 7px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground)}
     .ag-nav-search select{max-width:90px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground)}
     .ag-nav-tree{min-height:0;overflow:auto;flex:1;border-top:1px solid var(--border);padding-top:5px}
-    .ag-nav-row{display:flex;align-items:center;gap:7px;width:100%;padding:5px 8px;min-width:0;min-height:32px}
+    .ag-nav-row{content-visibility:auto;contain-intrinsic-size:auto 32px;display:flex;align-items:center;gap:7px;width:100%;padding:5px 8px;min-width:0;min-height:32px}
     .ag-nav-row:focus-visible,.ag-floating-files-toggle:focus-visible,.ag-floating-files-close:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
     .ag-nav-row img{width:16px;height:16px;flex:none;pointer-events:none}
     .ag-nav-row .ag-nav-chevron{width:10px;flex:none;color:var(--muted-foreground);font-size:11px}
@@ -31,7 +33,7 @@
     .ag-floating-files-toggle{position:relative;z-index:1;pointer-events:auto;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--border);border-radius:13px;background:var(--background);color:var(--foreground);box-shadow:0 5px 18px #0002;cursor:grab;touch-action:none}
     .ag-floating-files-toggle:active{cursor:grabbing}
     .ag-floating-files-toggle img{width:22px;height:22px;pointer-events:none}
-    .ag-floating-files-drawer{position:fixed;display:flex;flex-direction:column;width:min(360px,calc(100vw - 24px));height:min(620px,calc(100vh - 24px));min-height:0;padding:10px 0;border:1px solid var(--border);border-radius:12px;background:var(--background);box-shadow:0 12px 36px #0003;pointer-events:auto}
+    .ag-floating-files-drawer{position:absolute;display:flex;flex-direction:column;width:min(360px,calc(100vw - 24px));height:min(620px,calc(100vh - 24px));min-height:0;padding:10px 0;border:1px solid var(--border);border-radius:12px;background:var(--background);box-shadow:0 12px 36px #0003;pointer-events:auto}
     .ag-floating-files-drawer[hidden]{display:none}
     .ag-floating-files-heading{display:flex;align-items:center;justify-content:space-between;padding:2px 12px 10px;font-size:13px;font-weight:600}
     .ag-floating-files-hint{padding:0 12px 9px;color:var(--muted-foreground);font-size:11px}
@@ -43,6 +45,15 @@
   const panel = document.createElement('div');
   panel.className = 'ag-nav-panel';
     panel.innerHTML = '<div class="ag-nav-controls"><button class="ag-nav-location" type="button" aria-label="选择项目或目录">当前位置 ▾</button><button class="ag-nav-up" type="button" title="上级目录">↑</button></div><div class="ag-nav-menu" hidden></div><div class="ag-nav-search"><input type="search" placeholder="搜索文件" aria-label="搜索文件"><select aria-label="搜索范围"><option value="current">当前项目/目录</option><option value="all-projects">所有项目</option></select></div><div class="ag-nav-tree" role="tree"></div>';
+  const actions = document.createElement('div');
+  actions.className = 'ag-nav-controls';
+  const preview = document.createElement('button'); preview.type='button'; preview.textContent='文件预览';
+  preview.onclick=()=>window.__agcfWorkbench?.openFile(selected?.path || navigation.home);
+  const historyButton = document.createElement('button'); historyButton.type='button'; historyButton.textContent='Git 记录';
+  historyButton.onclick=()=>window.__agcfWorkbench?.openGit(selected?.path || navigation.home);
+  const refreshButton = document.createElement('button'); refreshButton.type='button'; refreshButton.textContent='刷新';
+  refreshButton.onclick=()=>{directoryCache.clear();if(selected)select(selected.path,selected.name);};
+  actions.append(preview,historyButton,refreshButton); panel.prepend(actions);
   const locationButton = panel.querySelector('.ag-nav-location');
   const upButton = panel.querySelector('.ag-nav-up');
   const menu = panel.querySelector('.ag-nav-menu');
@@ -59,11 +70,19 @@
   let selected = null;
   let routeKey = '';
   let searchTimer = null;
+  let activeSearch = null;
   let generation = 0;
   let attachTimer = null;
+  let positionFrame = null;
+  let needsRender = true;
+  let navigationPromise = null;
+  const directoryCache = new Map();
+  const metrics = {layoutFrames:0,directoryRequests:0,renderedRows:0,attachChecks:0};
+  window.__agcfTreeMetrics = metrics;
   let disposed = false;
 
   const projectId = () => new URL(location.href).searchParams.get('project') || '';
+  if(previousState?.project===projectId())selected=previousState.selected || null;
   const defaultFolder = () => {
     const project = navigation.projects.find(item => item.id === projectId());
     const folder = project?.folders[0];
@@ -87,13 +106,16 @@
   function place() {
     position.x = clamp(position.x, 12, Math.max(12, innerWidth - 56));
     position.y = clamp(position.y, 12, Math.max(12, innerHeight - 56));
-    host.style.left = `${position.x}px`;
-    host.style.top = `${position.y}px`;
+    metrics.layoutFrames++;
+    host.style.left = '0'; host.style.top = '0';
+    host.style.transform = `translate3d(${position.x}px,${position.y}px,0)`;
+    if (drawer.hidden) return;
     const width = Math.min(360, innerWidth - 24);
     const height = Math.min(620, innerHeight - 24);
-    drawer.style.left = `${clamp(position.x + 44 - width, 12, innerWidth - width - 12)}px`;
-    drawer.style.top = `${clamp(position.y + 50, 12, innerHeight - height - 12)}px`;
+    drawer.style.left = `${clamp(position.x + 44 - width, 12, Math.max(12, innerWidth - width - 12)) - position.x}px`;
+    drawer.style.top = `${clamp(position.y + 50, 12, Math.max(12, innerHeight - height - 12)) - position.y}px`;
   }
+  const schedulePlace = () => { if (positionFrame === null) positionFrame = requestAnimationFrame(() => { positionFrame=null;if(!disposed)place(); }); };
   let dragging = null;
   let suppressClick = false;
   toggle.addEventListener('pointerdown', event => {
@@ -107,13 +129,13 @@
     if (Math.hypot(dx, dy) > 4) dragging.moved = true;
     if (!dragging.moved) return;
     position = {x: dragging.left + dx, y: dragging.top + dy};
-    place();
+    schedulePlace();
   };
   const onPointerUp = event => {
     if (!dragging || event.pointerId !== dragging.id) return;
     suppressClick = dragging.moved;
     if (suppressClick) setTimeout(() => { suppressClick = false; }, 0);
-    if (dragging.moved) { try { localStorage.setItem(positionKey, JSON.stringify(position)); } catch (_) {} }
+    if (dragging.moved) { place(); try { localStorage.setItem(positionKey, JSON.stringify(position)); } catch (_) {} }
     dragging = null;
   };
   addEventListener('pointermove', onPointerMove, true);
@@ -125,6 +147,8 @@
     toggle.setAttribute('aria-expanded', String(!drawer.hidden));
     toggle.setAttribute('aria-label', drawer.hidden ? '打开文件树' : '收起文件树');
     place();
+    if (!drawer.hidden) void activate();
+    else { clearTimeout(searchTimer); menu.hidden=true; }
   };
   host.querySelector('.ag-floating-files-close').onclick = () => {
     drawer.hidden = true;
@@ -132,7 +156,7 @@
     toggle.setAttribute('aria-label', '打开文件树');
     toggle.focus();
   };
-  addEventListener('resize', place);
+  addEventListener('resize', schedulePlace);
 
   const iconFor = (name, directory, expanded = false) => {
     if (directory) return `/symbols-icons/icons/folders/${expanded ? 'folder-open' : 'folder'}.svg`;
@@ -153,7 +177,7 @@
     const icon = document.createElement('img');
     icon.src = iconFor(name, directory);
     icon.alt = '';
-    icon.draggable = false;
+    icon.draggable = false; icon.loading='lazy'; icon.decoding='async';
     button.appendChild(icon);
     const label = document.createElement('span');
     label.className = 'ag-nav-name';
@@ -162,6 +186,7 @@
     if (expandable) button.setAttribute('aria-expanded', 'false');
     button.onclick = onClick;
     parent.appendChild(button);
+    metrics.renderedRows++;
     return button;
   }
 
@@ -183,17 +208,47 @@
     button.setAttribute('data-uri', uri);
     button.setAttribute('data-path', filePath);
     button.draggable = true;
-    button.title = `${filePath}\n拖入聊天输入框以引用文件或目录`;
+    // Native open remains the primary click. Shift+click explicitly uses the
+    // plugin viewer, so native tabs, annotations and file content stay intact.
+    const originalClick=button.onclick;
+    button.onclick=event=>{if(event.shiftKey){event.preventDefault();window.__agcfWorkbench?.openFile(filePath);}else originalClick?.(event);};
+    button.title = `${filePath}\n拖入聊天输入框以引用文件或目录\nShift + 单击：插件预览`;
   }
 
+  async function readDirectory(dir) {
+    const cached=directoryCache.get(dir);
+    if(cached && (cached.pending || Date.now()-cached.created<1500))return cached.promise;
+    metrics.directoryRequests++;
+    const entry={created:Date.now(),pending:true,promise:null};
+    entry.promise=api.readDirEntries(dir).then(value=>{entry.pending=false;entry.created=Date.now();return value;}).catch(error=>{if(directoryCache.get(dir)===entry)directoryCache.delete(dir);throw error;});
+    directoryCache.delete(dir);directoryCache.set(dir,entry);
+    while(directoryCache.size>32)directoryCache.delete(directoryCache.keys().next().value);
+    return entry.promise;
+  }
+  function appendPaged(container, entries, makeRow, token) {
+    let offset=0, more=null;
+    const append=()=>{
+      if(disposed||token!==generation||!container.isConnected)return;
+      more?.remove();
+      const fragment=document.createDocumentFragment(),end=Math.min(entries.length,offset+100);
+      for(;offset<end;offset++)makeRow(fragment,entries[offset]);
+      container.appendChild(fragment);
+      if(offset<entries.length){more=document.createElement('button');more.type='button';more.className='ag-nav-row';more.textContent=`继续显示（剩余 ${entries.length-offset} 项）`;more.onclick=append;container.appendChild(more);}
+    };
+    append();
+  }
   async function children(container, dir, depth, token) {
+    if(drawer.hidden){needsRender=true;return;}
+    const loading=document.createElement('div');loading.className='ag-nav-status';loading.textContent='正在读取目录…';container.appendChild(loading);
     let entries;
-    try { entries = await api.readDirEntries(dir); }
+    try { entries = await readDirectory(dir); }
     catch (error) { if (token === generation) container.textContent = `无法读取目录：${error.message}`; return; }
-    if (token !== generation || !container.isConnected) return;
+    if (token !== generation || !container.isConnected || disposed) return;
+    if(drawer.hidden){needsRender=true;return;}
+    loading.remove();
     if (!entries.length) { const empty = document.createElement('div'); empty.className = 'ag-nav-status'; empty.textContent = '（空目录）'; container.appendChild(empty); }
-    for (const entry of entries) {
-      const item = row(container, entry.name, entry.path, () => {
+    appendPaged(container,entries,(parent,entry)=>{
+      const item = row(parent, entry.name, entry.path, () => {
         if (!entry.isDirectory) { openFile(entry.path); return; }
         const nested = item.nextElementSibling?.classList.contains('ag-nav-children') ? item.nextElementSibling : null;
         if (nested) { nested.hidden = !nested.hidden; item.setAttribute('aria-expanded', String(!nested.hidden)); item.querySelector('.ag-nav-chevron').textContent = nested.hidden ? '▸' : '▾'; item.querySelector('img').src = iconFor(entry.name, true, !nested.hidden); return; }
@@ -207,7 +262,7 @@
       }, entry.isDirectory, entry.isDirectory);
       enablePathDrag(item, entry.path);
       if (entry.isDirectory) item.ondblclick = event => { event.preventDefault(); event.stopPropagation(); select(entry.path, entry.name); };
-    }
+    },token);
   }
 
   function syncVisibility() {
@@ -227,7 +282,8 @@
     const token = ++generation;
     tree.replaceChildren();
     syncVisibility();
-    if (selected) {
+    needsRender=drawer.hidden;
+    if (selected && !drawer.hidden) {
       enablePathDrag(row(tree, selected.name, selected.path, () => {}, true), selected.path);
       void children(tree, selected.path, 0, token);
     }
@@ -262,58 +318,77 @@
     if (!query) { if (selected) select(selected.path, selected.name); return; }
     const all = scopeSelect.value === 'all-projects';
     const scope = all ? 'all-projects' : selected ? 'directory' : 'project';
-    const result = await api.searchNavigationFiles(query, scope, selected?.path, projectId()).catch(() => null);
-    if (token !== generation) return;
+    if(activeSearch)await activeSearch.catch(()=>{});
+    if(token!==generation||drawer.hidden||disposed)return;
+    const request=api.searchNavigationFiles(query, scope, selected?.path, projectId());
+    activeSearch=request;
+    const result=await request.catch(()=>null);
+    if(activeSearch===request)activeSearch=null;
+    if (token !== generation || drawer.hidden || disposed) {needsRender=true;return;}
     if (!result) { tree.textContent = '搜索失败'; return; }
     if (!result.items.length) { tree.textContent = '未找到匹配文件'; return; }
-    for (const item of result.items) {
-      const resultRow = row(tree, `${all && item.projectName ? item.projectName + ' / ' : ''}${item.name}`, item.path, () =>
+    appendPaged(tree,result.items,(parent,item)=>{
+      const resultRow = row(parent, `${all && item.projectName ? item.projectName + ' / ' : ''}${item.name}`, item.path, () =>
         item.isDirectory ? select(item.path, item.name) : openFile(item.path), item.isDirectory);
       enablePathDrag(resultRow, item.path);
-    }
+    },token);
     if (result.truncated) row(tree, '结果已截断，请输入更具体的名称', '', () => {});
   }
 
   locationButton.onclick = () => { rebuildMenu(); menu.hidden = !menu.hidden; };
   upButton.onclick = () => { if (selected) { const path = parentPath(selected.path); select(path, folderName(path)); } };
-  searchInput.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => void search(), 300); };
+  searchInput.oninput = () => { generation++; needsRender=true; clearTimeout(searchTimer); searchTimer = setTimeout(() => void search(), 300); };
   scopeSelect.onchange = () => { if (searchInput.value.trim()) void search(); };
 
   function attach() {
     if (disposed) return;
+    metrics.attachChecks++;
     const key = projectId();
     if (routeKey !== key && navigation.home) select(null);
     routeKey = key;
     if (!host.isConnected) document.body.appendChild(host);
     if (panel.parentElement !== drawer) drawer.appendChild(panel);
     if (!selected && navigation.home) select(null);
+    if (drawer.hidden) return;
     const nextHint = document.querySelector('[data-lexical-editor="true"]') ? '拖动文件或目录到当前对话输入框' : '浏览文件；进入对话后可拖入输入框';
     if (hint.textContent !== nextHint) hint.textContent = nextHint;
-    place();
   }
 
+  async function activate() {
+    attach();
+    if(!navigationPromise)navigationPromise=api.listNavigationRoots().then(value=>{navigation=value;rebuildMenu();}).catch(error=>{navigationPromise=null;hint.textContent='项目列表加载失败，请重试打开。';throw error;});
+    try{await navigationPromise;}catch{return;}
+    if(disposed||drawer.hidden)return;
+    if(needsRender||!selected){needsRender=false;if(searchInput.value.trim())void search();else select(selected?.path,selected?.name);}
+  }
+
+  // Only repair removal of our root. Chat streaming and our own rows do not
+  // trigger a document-wide attachment scan.
   const observer = new MutationObserver(() => {
-    if (attachTimer !== null) return;
-    attachTimer = setTimeout(() => { attachTimer = null; attach(); }, 100);
+    if(host.isConnected || attachTimer!==null)return;
+    attachTimer=setTimeout(()=>{attachTimer=null;attach();schedulePlace();},100);
   });
-  observer.observe(document.body, {childList: true, subtree: true});
-  const poller = setInterval(attach, 2000);
-  api.listNavigationRoots().then(value => {
-    navigation = value;
-    if (!selected) select(null);
-    rebuildMenu();
-  }).catch(() => {});
-  attach();
+  observer.observe(document.body,{childList:true});
+  const onRoute=()=>{if(document.hidden)return;const key=projectId();if(routeKey!==key){routeKey=key;selected=null;needsRender=true;if(!drawer.hidden)void activate();}};
+  const poller=setInterval(onRoute,2000);
+  addEventListener('popstate',onRoute);
+  attach();place();
+  if(previousOpen){drawer.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.setAttribute('aria-label','收起文件树');place();void activate();}
   window.__agCrossProjectTreeCleanup = () => {
+    window.__agcfTreeState={open:!drawer.hidden,project:projectId(),selected};
     disposed = true;
     observer.disconnect();
     clearInterval(poller);
     clearTimeout(attachTimer);
     clearTimeout(searchTimer);
+    if(positionFrame!==null)cancelAnimationFrame(positionFrame);
+    directoryCache.clear();
+    delete window.__agcfTreeMetrics;
     panel.remove();
     host.remove();
     style.remove();
-    removeEventListener('resize', place);
+    removeEventListener('resize', schedulePlace);
+    removeEventListener('popstate',onRoute);
     removeEventListener('pointermove', onPointerMove, true);
     removeEventListener('pointerup', onPointerUp, true);
     removeEventListener('pointercancel', onPointerUp, true);

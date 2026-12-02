@@ -36,19 +36,7 @@
   const IS_MACOS = /Mac/i.test(((navigator && navigator.platform) || '') + ' ' + ((navigator && navigator.userAgent) || ''));
 
   function normalizeFilePath(raw) {
-    if (!raw || typeof raw !== 'string') return null;
-    let p = raw.split('#')[0].split('?')[0].trim();
-    p = safeDecode(p);
-    p = safeDecode(p);
-    if (IS_MACOS) {
-      if (/^file:\/\//i.test(p)) p = p.replace(/^file:\/\//i, '');
-      else p = p.replace(/^file:[\\/]+/i, '');
-      p = p.replace(/\\/g, '/');
-      return p.startsWith('/') ? p : '/' + p;
-    }
-    p = p.replace(/^file:[\\/]+/i, '');
-    p = p.replace(/\//g, '\\');
-    return p;
+    return window.__agcfPreviewHelpers?.normalizePath(raw) || null;
   }
 
   // --- Client-Side Smart File Path Self-Healing Engine ---
@@ -253,7 +241,7 @@
     // Fail closed even if the compatibility profile has not loaded or changes.
     // Native selections, annotations and Markdown rendering stay with the host.
     if (['pdf', 'md', 'markdown'].includes(ext)) return false;
-    return ['xlsx', 'xls', 'csv', 'tsv', 'docx', 'pptx'].includes(ext);
+    return ['xlsx', 'xls', 'xlsm', 'ods', 'csv', 'tsv', 'docx', 'pptx'].includes(ext);
   }
 
   function execGlobal(code) {
@@ -313,6 +301,7 @@
   }
 
   function unmountOfficeHost() {
+    _currentHost?.__agPreviewCleanup?.();
     ++_pdfLoadGeneration;
     _lastMountedPath = null;
     if (typeof _currentPdfCleanup === 'function') {
@@ -368,7 +357,7 @@
   }
 
   async function renderSpreadsheet(host, filePath, ext) {
-    const fileName = filePath.split('\\').pop();
+    const fileName = filePath.split(/[/\\]/).pop();
     host.innerHTML = `
       <div style="flex:1;display:flex;align-items:center;justify-content:center;font-size:13px;color:#5f6368;background:#ffffff;height:100%;font-family:system-ui,-apple-system,sans-serif;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -406,7 +395,7 @@
   function renderWorkbookUI(host, wb, filePath, ext) {
     const sheetNames = wb.SheetNames;
     let activeSheetIndex = 0;
-    const fileName = filePath.split('\\').pop();
+    const fileName = filePath.split(/[/\\]/).pop();
 
     const SS_ICONS = {
       table: '<svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" style="color:#107c41;flex-shrink:0;"><path d="M2 3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3zm1 1v3h4V4H3zm5 0v3h5V4H8zM3 8v4h4V8H3zm5 0v4h5V8H8z"/></svg>',
@@ -501,9 +490,9 @@
       e.stopPropagation();
       moreMenu.style.display = moreMenu.style.display === 'block' ? 'none' : 'block';
     };
-    document.addEventListener('click', () => {
-      if (moreMenu) moreMenu.style.display = 'none';
-    });
+    const closeSheetMenu = () => { moreMenu.style.display = 'none'; };
+    document.addEventListener('click', closeSheetMenu);
+    host.__agPreviewCleanup = () => document.removeEventListener('click', closeSheetMenu);
     moreMenu.onclick = (e) => e.stopPropagation();
 
     menuCopy.onmouseenter = () => menuCopy.style.background = '#f1f3f4';
@@ -712,7 +701,11 @@
         selectedCell = { r, c };
         const val = data[r] && data[r][c] !== undefined ? String(data[r][c]) : '';
         activeCellEl.innerText = `${colLabel(c)}${r + 1}`;
-        cellValueEl.innerText = val;
+        const sheet = wb.Sheets[sheetNames[activeSheetIndex]];
+        const origin = XLSX.utils.decode_range(sheet['!ref'] || 'A1').s;
+        const address = XLSX.utils.encode_cell({r:r+origin.r,c:c+origin.c});
+        activeCellEl.innerText = address;
+        cellValueEl.innerText = sheet[address]?.f ? '=' + sheet[address].f + ' · ' + val : val;
         updateVisibleCells();
       }
     };
@@ -755,7 +748,7 @@
   }
 
   async function renderDocx(host, filePath) {
-    const fileName = filePath.split('\\').pop();
+    const fileName = filePath.split(/[/\\]/).pop();
     host.innerHTML = `
       <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;color:#9aa0a6;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -823,7 +816,7 @@
 
   // --- PowerPoint (.pptx) Renderer ---
   async function renderPptx(host, filePath) {
-    const fileName = filePath.split('\\').pop();
+    const fileName = filePath.split(/[/\\]/).pop();
     host.innerHTML = `
       <div style="flex:1;display:flex;align-items:center;justify-content:center;font-size:14px;color:#9aa0a6;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -870,6 +863,7 @@
 
     try {
       await viewer.loadFile(bytes.buffer);
+      if (!host.isConnected) { viewer.destroy?.(); return; }
       const slideSize = viewer.presentation?.slideSize || {cx: 16, cy: 9};
       const aspect = (Number(slideSize.cx) > 0 && Number(slideSize.cy) > 0)
         ? Number(slideSize.cx) / Number(slideSize.cy) : 16 / 9;
@@ -929,10 +923,11 @@
 
       // Keyboard arrow shortcuts
       const handleKeyDown = async (e) => {
-        if (!document.getElementById('antigravity-office-host')) {
+        if (!host.isConnected) {
           window.removeEventListener('keydown', handleKeyDown);
           return;
         }
+        if (!host.contains(document.activeElement) && !host.getRootNode().activeElement?.closest?.('[data-agcf-office]')) return;
         if (e.key === '+' || e.key === '=') {
           e.preventDefault(); renderZoom(zoom * 1.25);
         } else if (e.key === '-' || e.key === '_') {
@@ -948,6 +943,7 @@
         }
       };
       window.addEventListener('keydown', handleKeyDown);
+      host.__agPreviewCleanup = () => { resizeObserver.disconnect(); window.removeEventListener('keydown', handleKeyDown); viewer.destroy?.(); };
     } catch (err) {
       if (canvas.parentElement) canvas.parentElement.innerHTML = `<div style="color:#f28b82;padding:20px;">渲染幻灯片出错: ${escapeHtml(err.message)}</div>`;
     }
@@ -973,7 +969,7 @@ async function renderPdf(host, filePath, options = {}) {
       _currentPdfCleanup = null;
     }
 
-    const fileName = filePath.split('\\').pop().split('/').pop();
+    const fileName = filePath.split(/[/\\]/).pop().split('/').pop();
     host.innerHTML = `
       <div style="flex:1;display:flex;align-items:center;justify-content:center;font-size:14px;color:#9aa0a6;">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -3242,7 +3238,7 @@ async function renderPdf(host, filePath, options = {}) {
 
         // Keyboard Shortcut for Navigation History (Alt + LeftArrow)
         handlePdfKeyDown = (e) => {
-          if (!document.getElementById('antigravity-office-host')) {
+          if (!host.isConnected) {
             window.removeEventListener('keydown', handlePdfKeyDown);
             return;
           }
@@ -3292,6 +3288,7 @@ async function renderPdf(host, filePath, options = {}) {
 
   // --- Master Router Function ---
   async function checkAndRoute() {
+    if(document.hidden || window.__agcfWorkbench?.isOpen?.()) return;
     const filePath = getActiveFilePath();
     const ext = getFileExt(filePath);
 
@@ -3322,7 +3319,7 @@ async function renderPdf(host, filePath, options = {}) {
     try { localStorage.removeItem('antigravity_pdf_engine_mode'); } catch(e) {}
 
     try {
-      if (ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
+      if (ext === 'xlsx' || ext === 'xls' || ext === 'xlsm' || ext === 'ods' || ext === 'csv' || ext === 'tsv') {
         await renderSpreadsheet(host, filePath, ext);
       } else if (ext === 'docx') {
         await renderDocx(host, filePath);
@@ -3337,6 +3334,17 @@ async function renderPdf(host, filePath, options = {}) {
       }
     }
   }
+
+  window.__agcfOfficePreview = async (host, path) => {
+    const ext = getFileExt(path);
+    if (!isOfficeOrData(ext)) throw Error('此格式使用原生查看器。');
+    if (['xlsx','xls','xlsm','ods','csv','tsv'].includes(ext)) await renderSpreadsheet(host,path,ext);
+    else if (ext === 'docx') await renderDocx(host,path);
+    else if (ext === 'pptx') await renderPptx(host,path);
+    return () => host.__agPreviewCleanup?.();
+  };
+
+  if(window.__agcfEmbedded){window.__antigravityOfficeRouterCleanup=()=>{delete window.__agcfOfficePreview;};return;}
 
   // Intercept history navigation
   let routeTimer = null;
@@ -3375,6 +3383,7 @@ async function renderPdf(host, filePath, options = {}) {
   checkAndRoute();
 
   window.__antigravityOfficeRouterCleanup = () => {
+    delete window.__agcfOfficePreview;
     routerDisposed=true;
     if (routeTimer!==null) clearTimeout(routeTimer);
     if (history.pushState===patchedPush) history.pushState=origPush;

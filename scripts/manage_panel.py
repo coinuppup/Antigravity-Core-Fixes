@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 from network_proxy import launch_environment, with_macos_environment
 from runtime_policy import runtime_audit, harden_dashboard
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -25,8 +26,9 @@ ASSETS = (
     'xlsx.full.min.js',
     'chart.umd.min.js',
     'Chart.js.LICENSE.md',
+    'licenses/antigravity-file-preview-MIT.txt',
 )
-CORE_MODULES = ('desktop_compat.js', 'office_router.js', 'chat_enhancer.js', 'cross_project_tree.js')
+CORE_MODULES = ('desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js')
 
 
 def read_json(path):
@@ -105,6 +107,7 @@ def install():
         (staging / 'runtime-settings.json').write_text(json.dumps({'pythonExecutable': sys.executable}, ensure_ascii=False), encoding='utf-8')
         (staging / 'assets').mkdir()
         for asset in ASSETS:
+            (staging / 'assets' / asset).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(SOURCE / 'assets' / asset, staging / 'assets' / asset)
 
         if replace:
@@ -177,6 +180,25 @@ def launch_command(platform=None, environ=None, home=None, bridge=True):
     raise ValueError('This launcher supports Windows and macOS.')
 
 
+def restart():
+    if sys.platform != 'darwin':
+        raise ValueError('Automatic restart currently supports macOS only; quit the app and use launch.')
+    # Ask the application to quit normally; never force-kill unsaved work.
+    command = launch_command()
+    executable = str(Path(command[2]) / 'Contents/MacOS/Antigravity')
+    def running():
+        result = subprocess.run(['/bin/ps', '-axo', 'comm='], capture_output=True, text=True, check=True)
+        return executable in (line.strip() for line in result.stdout.splitlines())
+    if running():
+        subprocess.run(['/usr/bin/osascript', '-e', 'tell application id "com.google.antigravity" to quit'], check=True, timeout=35)
+        deadline = time.monotonic() + 30
+        while running():
+            if time.monotonic() >= deadline:
+                raise ValueError('Antigravity has not quit. Save/finish pending work and retry; no process was killed.')
+            time.sleep(0.5)
+    launch()
+
+
 def launch(bridge=True):
     command = launch_command(bridge=bridge)
     options = {'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == 'win32' else {'start_new_session': True}
@@ -196,7 +218,7 @@ def launch(bridge=True):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native'))
+    parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native', 'restart'))
     action = parser.parse_args().action
     try:
         if action == 'audit':
@@ -204,6 +226,9 @@ def main():
             return 0
         if action == 'harden-dashboard':
             print(json.dumps(harden_dashboard(), ensure_ascii=False, indent=2))
+            return 0
+        if action == 'restart':
+            restart()
             return 0
         if action in ('launch', 'launch-native'):
             launch(bridge=action == 'launch')
@@ -228,7 +253,7 @@ def main():
         }, ensure_ascii=False, indent=2))
         if action != 'status':
             print('Restart Antigravity to reload the extension list.')
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(error, file=sys.stderr)
         return 1
     return 0

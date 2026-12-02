@@ -1,32 +1,107 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-12-01",
-  "packageVersion": "1.2.1",
+  "reviewedAt": "2026-12-02",
+  "packageVersion": "1.4.1",
   "boundary": {
     "officialBundleWrites": false,
     "officialResigning": false,
     "mainProcessInjection": false,
     "oauthHandling": false,
     "modelReverseProxy": false,
-    "nativeViewers": ["pdf", "md", "markdown"],
+    "nativeViewers": [
+      "pdf",
+      "md",
+      "markdown"
+    ],
     "rendererBridge": "loopback-cdp",
     "officialSupportForRendererBridge": "unconfirmed",
     "accountSafetyGuarantee": false
   },
   "features": [
-    {"id": "pdf-markdown-rendering", "implementation": "official-native", "migration": "host-owned"},
-    {"id": "native-selections-annotations", "implementation": "official-native", "migration": "host-owned"},
-    {"id": "plugin-discovery-sidecar-lifecycle", "implementation": "published-extension-api", "migration": "implemented"},
-    {"id": "authentication-model-access", "implementation": "official-native", "migration": "host-owned"},
-    {"id": "proxy-inheritance", "implementation": "os-process-environment", "migration": "implemented"},
-    {"id": "reveal-file-clipboard", "implementation": "os-api-with-renderer-bridge", "officialSupport": "unconfirmed"},
-    {"id": "workspace-tree-search-drag", "implementation": "renderer-bridge-and-local-files", "officialSupport": "unconfirmed", "migration": "no-published-equivalent-verified"},
-    {"id": "native-tab-context-menu-bulk-close", "implementation": "renderer-bridge", "officialSupport": "unconfirmed", "migration": "no-published-equivalent-verified"},
-    {"id": "proceed-draft-merge", "implementation": "renderer-bridge", "officialSupport": "unconfirmed", "migration": "no-published-equivalent-verified"},
-    {"id": "image-office-preview", "implementation": "renderer-bridge", "officialSupport": "unconfirmed", "migration": "public-custom-viewer-requires-ui-migration"},
-    {"id": "workspace-conversation-association", "implementation": "read-only-local-format", "officialSupport": "unconfirmed"},
-    {"id": "dashboard-inline-bar", "implementation": "third-party-renderer-bridge", "officialSupport": "unconfirmed"},
-    {"id": "dashboard-quota-context-metrics", "implementation": "third-party-internal-rpc-and-local-format", "officialSupport": "unconfirmed"}
+    {
+      "id": "pdf-markdown-rendering",
+      "implementation": "official-native",
+      "migration": "host-owned"
+    },
+    {
+      "id": "native-selections-annotations",
+      "implementation": "official-native",
+      "migration": "host-owned"
+    },
+    {
+      "id": "plugin-discovery-sidecar-lifecycle",
+      "implementation": "published-extension-api",
+      "migration": "implemented"
+    },
+    {
+      "id": "authentication-model-access",
+      "implementation": "official-native",
+      "migration": "host-owned"
+    },
+    {
+      "id": "proxy-inheritance",
+      "implementation": "os-process-environment",
+      "migration": "implemented"
+    },
+    {
+      "id": "reveal-file-clipboard",
+      "implementation": "os-api-with-renderer-bridge",
+      "officialSupport": "unconfirmed"
+    },
+    {
+      "id": "workspace-tree-search-drag",
+      "implementation": "renderer-bridge-and-local-files",
+      "officialSupport": "unconfirmed",
+      "migration": "no-published-equivalent-verified"
+    },
+    {
+      "id": "native-tab-context-menu-bulk-close",
+      "implementation": "renderer-bridge",
+      "officialSupport": "unconfirmed",
+      "migration": "no-published-equivalent-verified"
+    },
+    {
+      "id": "proceed-draft-merge",
+      "implementation": "renderer-bridge",
+      "officialSupport": "unconfirmed",
+      "migration": "no-published-equivalent-verified"
+    },
+    {
+      "id": "image-office-preview",
+      "implementation": "renderer-bridge",
+      "officialSupport": "unconfirmed",
+      "migration": "public-custom-viewer-requires-ui-migration"
+    },
+    {
+      "id": "workspace-conversation-association",
+      "implementation": "read-only-local-format",
+      "officialSupport": "unconfirmed"
+    },
+    {
+      "id": "dashboard-inline-bar",
+      "implementation": "third-party-renderer-bridge",
+      "officialSupport": "unconfirmed"
+    },
+    {
+      "id": "dashboard-quota-context-metrics",
+      "implementation": "third-party-internal-rpc-and-local-format",
+      "officialSupport": "unconfirmed"
+    },
+    {
+      "id": "read-only-git-history-diff",
+      "implementation": "local-git-read-only-and-plugin-viewer",
+      "migration": "implemented"
+    },
+    {
+      "id": "isolated-text-table-image-preview",
+      "implementation": "shadow-dom-plugin-viewer-and-local-files",
+      "migration": "implemented"
+    },
+    {
+      "id": "native-sidecar-tabs",
+      "implementation": "published-sidecar-ui",
+      "migration": "implemented"
+    }
   ],
   "officialReferences": [
     "https://antigravity.google/docs/build-plugins",

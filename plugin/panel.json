@@ -2,6 +2,6 @@
   "name": "antigravity-core-fixes-panel",
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "displayName": "Antigravity Core Fixes",
-  "description": "PDF/Markdown 使用官方原生渲染；保留本机界面增强，运行时桥接的官方支持范围尚未确认。",
-  "version": "1.2.1"
+  "description": "右侧原生插件标签中的只读 Git 历史、文件与 Office 预览；保留悬浮文件树和官方 PDF/Markdown。",
+  "version": "1.4.1"
 }

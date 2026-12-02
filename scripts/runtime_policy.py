@@ -164,9 +164,9 @@ def runtime_audit(source, destination, home=None, platform=None, environ=None):
              ('plugin.json', 'plugin/panel.json'),
              ('runtime/navigation.cjs', 'plugin/runtime/navigation.cjs'),
              ('sidecars/panel/sidecar.json', 'plugin/sidecars/panel/sidecar.json')]
-    for name in ('desktop_compat.js', 'office_router.js', 'chat_enhancer.js', 'cross_project_tree.js'):
+    for name in ('desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js'):
         pairs.append(('core/' + name, 'core/' + name))
-    for name in ('main.mjs', 'files.mjs', 'native-data.mjs', 'cdp.mjs'):
+    for name in ('main.mjs', 'resources.mjs', 'files.mjs', 'preview-files.mjs', 'git-reader.mjs', 'web-ui.mjs', 'native-data.mjs', 'cdp.mjs'):
         pairs.append(('sidecars/panel/' + name, 'plugin/sidecars/panel/' + name))
     def same(installed, reviewed):
         try:

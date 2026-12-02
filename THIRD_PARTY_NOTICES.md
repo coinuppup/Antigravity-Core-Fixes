@@ -23,3 +23,11 @@
 对照官方 Sidecars 文档（https://antigravity.google/docs/sidecars）与 MCP Apps 文档（https://antigravity.google/docs/mcp-apps）核对宿主原生侧栏的扩展能力。当前实现使用已安装宿主提供的 Sidecar SDK；不复制 SDK 或改写官方资源。
 
 参考 `wdhongtw/antigravity-source-control` 的 AUX_PANE 视图声明及按文件查看差异的交互方式；参考 `rimesekai/antigravity-file-preview` 的独立侧栏预览方式。新增服务和页面接入为本仓库实现，未复制许可不明的 Source Control 源码。
+
+## Mozilla PDF.js 6.5.438
+
+- 上游：https://github.com/mozilla/pdf.js ，官方发行包 `pdfjs-6.5.438-legacy-dist.zip`。
+- Apache-2.0：完整许可保留于 `assets/pdfjs/LICENSE`，CMap、字体、图标、解码器等附属许可原样保留。
+- `assets/pdfjs/` 原样离线分发引擎、Worker、通用阅读器、语言资源、字体和解码器；仅去掉源码映射和示例 PDF。发行包摘要和资源清单见 `assets/pdfjs/distribution.json`。
+- 上游源码未改动；服务时向 viewer.html 注入本插件单独维护的 `pdf-viewer.mjs` 桥接脚本与样式。保存与文件冲突保护由 `pdf-documents.mjs` 实现。
+- Zotero Reader（https://github.com/zotero/reader ，AGPL-3.0）仅作功能参考，没有复制其代码或修改 Zotero 数据库。

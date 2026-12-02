@@ -3,5 +3,5 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "displayName": "Antigravity Core Fixes",
   "description": "右侧原生插件标签中的只读 Git 历史、文件与 Office 预览；保留悬浮文件树和官方 PDF/Markdown。",
-  "version": "1.4.1"
+  "version": "1.5.0"
 }

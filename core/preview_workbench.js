@@ -3,6 +3,7 @@
   window.__agcfWorkbenchCleanup?.();
   const api=window.antigravityFS, helpers=window.__agcfPreviewHelpers;
   const embedded=window.__agcfEmbedded===true;
+  let pdfOnly=embedded&&/\/pdf\/?$/.test(location.pathname);
   if(!api?.inspectFile || !api?.gitRead || !helpers) return;
   let host,root,dialog,content,status,pathInput,modeInput,previousFocus;
   let generation=0,cleanup=()=>{},lastFile='',lastGit='',mode='file',disposed=false;
@@ -21,7 +22,7 @@
       :host{color:var(--foreground,#202124);font:13px system-ui}*{box-sizing:border-box}
       dialog{width:min(1180px,calc(100vw - 24px));height:min(840px,calc(100vh - 32px));max-width:none;max-height:none;padding:0;border:1px solid var(--border,#aaa);border-radius:12px;background:var(--background,#fff);color:inherit;box-shadow:0 18px 70px #0005}
       dialog::backdrop{background:#0005}.layout{height:100%;display:flex;flex-direction:column;min-width:0}
-      header,.toolbar,.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border,#ddd)}header strong{flex:1}button,input,select{font:inherit;color:inherit;border:1px solid var(--border,#aaa);border-radius:5px;background:var(--background,#fff);padding:7px;min-height:34px}button{cursor:pointer}button:hover{background:var(--secondary,#eee)}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ring,#2563eb);outline-offset:2px}input.path{flex:1;min-width:140px}input.search{flex:1;min-width:100px}label{display:flex;align-items:center;gap:5px}.status{padding:7px 12px;border-bottom:1px solid var(--border,#ddd);overflow-wrap:anywhere;min-height:32px}main{flex:1;min-height:0;min-width:0;overflow:auto;position:relative}p{padding:12px}.list{display:flex;flex-direction:column;gap:4px;padding:8px}.list button{flex-shrink:0;text-align:left;overflow-wrap:anywhere}.split{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);flex:1;min-height:0}.split>.list,.detail{overflow:auto;min-height:0}.detail{display:flex;flex-direction:column}.diff{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace;user-select:text}.add{color:#137333}.del{color:#b3261e}.text{margin:0;padding:12px;white-space:pre;tab-size:4;font:13px/1.6 ui-monospace,monospace;user-select:text}.text mark{background:#ffe082;color:#202124}.fill{display:flex;flex-direction:column;height:100%;min-height:0}.scroll{flex:1;min-height:0;overflow:auto}.grid table{border-collapse:separate;border-spacing:0;font-size:12px;background:#fff;color:#202124}.grid td,.grid th{border-right:1px solid #ddd;border-bottom:1px solid #ddd;padding:5px 8px;min-width:75px;max-width:340px;white-space:pre-wrap;overflow-wrap:anywhere}.grid th{position:sticky;top:0;background:#edf0f3;z-index:1}.grid td[aria-selected=true]{outline:2px solid #2563eb;outline-offset:-2px;background:#e8f0fe}.grid td{cursor:cell}.grid tbody th{left:0;top:auto}.formula{padding:8px;font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.image-scroll{overflow:auto;flex:1;min-height:0;touch-action:none;background-color:#eee;background-image:conic-gradient(#ddd 25%,transparent 0 50%,#ddd 0 75%,transparent 0);background-size:20px 20px}.image-stage{position:relative;margin:auto}.image-stage img{position:absolute;left:50%;top:50%;max-width:none;user-select:none;transform-origin:center}.office{height:100%;min-height:0;position:relative}.commit strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.commit{display:flex;flex-direction:column;gap:4px}.muted{font-size:11px;opacity:.8}.commit[aria-pressed=true]{background:var(--secondary,#eee);border-color:var(--ring,#2563eb)}.selected{border-color:var(--ring,#2563eb)}
+      header,.toolbar,.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border,#ddd)}header strong{flex:1}button,input,select{font:inherit;color:inherit;border:1px solid var(--border,#aaa);border-radius:5px;background:var(--background,#fff);padding:7px;min-height:34px}button{cursor:pointer}button:hover{background:var(--secondary,#eee)}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ring,#2563eb);outline-offset:2px}input.path{flex:1;min-width:140px}input.search{flex:1;min-width:100px}label{display:flex;align-items:center;gap:5px}.status[data-pdf]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.status{padding:7px 12px;border-bottom:1px solid var(--border,#ddd);overflow-wrap:anywhere;min-height:32px}main{flex:1;min-height:0;min-width:0;overflow:auto;position:relative}p{padding:12px}.list{display:flex;flex-direction:column;gap:4px;padding:8px}.list button{flex-shrink:0;text-align:left;overflow-wrap:anywhere}.split{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);flex:1;min-height:0}.split>.list,.detail{overflow:auto;min-height:0}.detail{display:flex;flex-direction:column}.diff{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace;user-select:text}.add{color:#137333}.del{color:#b3261e}.text{margin:0;padding:12px;white-space:pre;tab-size:4;font:13px/1.6 ui-monospace,monospace;user-select:text}.text mark{background:#ffe082;color:#202124}.fill{display:flex;flex-direction:column;height:100%;min-height:0}.scroll{flex:1;min-height:0;overflow:auto}.grid table{border-collapse:separate;border-spacing:0;font-size:12px;background:#fff;color:#202124}.grid td,.grid th{border-right:1px solid #ddd;border-bottom:1px solid #ddd;padding:5px 8px;min-width:75px;max-width:340px;white-space:pre-wrap;overflow-wrap:anywhere}.grid th{position:sticky;top:0;background:#edf0f3;z-index:1}.grid td[aria-selected=true]{outline:2px solid #2563eb;outline-offset:-2px;background:#e8f0fe}.grid td{cursor:cell}.grid tbody th{left:0;top:auto}.formula{padding:8px;font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.image-scroll{overflow:auto;flex:1;min-height:0;touch-action:none;background-color:#eee;background-image:conic-gradient(#ddd 25%,transparent 0 50%,#ddd 0 75%,transparent 0);background-size:20px 20px}.image-stage{position:relative;margin:auto}.image-stage img{position:absolute;left:50%;top:50%;max-width:none;user-select:none;transform-origin:center}.office{height:100%;min-height:0;position:relative}.commit strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.commit{display:flex;flex-direction:column;gap:4px}.muted{font-size:11px;opacity:.8}.commit[aria-pressed=true]{background:var(--secondary,#eee);border-color:var(--ring,#2563eb)}.selected{border-color:var(--ring,#2563eb)}
       :host{--diff-add-bg:#e6ffec;--diff-del-bg:#ffebe9;--diff-add-fg:#116329;--diff-del-fg:#a40e26}
       .diff-line{display:grid;grid-template-columns:44px 44px minmax(0,1fr);min-height:1.6em;white-space:normal}.diff-line .line-text{white-space:pre-wrap;overflow-wrap:anywhere;padding:0 8px}.diff-line .line-number{text-align:right;user-select:none;opacity:.7;padding-right:8px;font-size:11px;border-right:1px solid #8883}.diff-line.add,.diff-count.add{color:var(--diff-add-fg);background:var(--diff-add-bg)}.diff-line.del,.diff-count.del{color:var(--diff-del-fg);background:var(--diff-del-bg)}.diff-line.hunk{background:var(--secondary,#eee);color:var(--foreground,#202124)}.diff-legend{display:flex;gap:8px;flex-wrap:wrap;padding:7px 12px;font:12px system-ui}.diff-count{padding:3px 8px;border-radius:4px;font-weight:600}.diff{padding:8px 0}.diff.summary{padding:12px}.view-mode{padding:4px 8px;border:1px solid var(--border,#aaa);border-radius:4px;font-size:12px}
       @media(prefers-color-scheme:dark){:host{--diff-add-bg:#163c27;--diff-del-bg:#4a2026;--diff-add-fg:#aff5b4;--diff-del-fg:#ffdcd7}}
@@ -51,14 +52,17 @@
     if(!open||!uri){say('当前页面没有原生文件入口，请进入对话后重试。');return;}
     try{open(uri);dialog.close();}catch(e){say(e.message);}
   }
-  function show(view,path){if(disposed)return;if(!embedded&&api.preparePanel&&document.querySelector('[data-testid="side-panel-new-tab-button"]')){void openNativePanel(view,path);return;}ensure();previousFocus=document.activeElement;mode=view;modeInput.value=view;if(!dialog.open){if(embedded)dialog.show();else dialog.showModal();}pathInput.value=path||'';void load(path);}
-  let launching=false;
+  function show(view,path){if(disposed)return;if(!embedded&&api.preparePanel&&document.querySelector('[data-testid="side-panel-new-tab-button"]')){void openNativePanel(view,path);return;}ensure();previousFocus=document.activeElement;pdfOnly=view==='pdf'||embedded&&/\/pdf\/?$/.test(location.pathname);pathInput.placeholder=pdfOnly?'选择 PDF 文件，或输入目录后选择 PDF':'输入本地文件或仓库绝对路径';mode=view==='pdf'?'file':view;modeInput.value=mode;if(!dialog.open){if(embedded)dialog.show();else dialog.showModal();}pathInput.value=path||'';void load(path);}
+  let launching=false,pendingLaunch=null;
   async function openNativePanel(view,path){
-    if(launching)return;launching=true;
-    const title=view==='git'?'Git 记录 · Core Fixes':'文件预览 · Core Fixes';
+    if(launching){pendingLaunch={view,path};return;}launching=true;
+    const title=view==='git'?'Git 记录 · Core Fixes':view==='pdf'?'PDF 阅读与标注 · Core Fixes':'文件预览 · Core Fixes';
     try{
       const conversationId=(location.pathname.match(/\/c\/([^/]+)/)||[])[1]||'';
       await api.preparePanel({mode:view,path,conversationId});
+      // Reuse only the tab with this exact title; PDF and Git are separate.
+      const existing=[...document.querySelectorAll('button,[role="tab"]')].find(node=>node.textContent.trim()===title && !node.matches('[role="menuitem"],[role="option"]') && !node.closest('[role="menu"],.ag-floating-files,[data-agcf-workbench]') && node.getBoundingClientRect().width>0);
+      if(existing){existing.click();return;}
       const plus=document.querySelector('[data-testid="side-panel-new-tab-button"]');
       if(!plus)throw Error('请先打开右侧面板。');plus.click();
       let found=false,requestedPlugins=false;
@@ -71,10 +75,12 @@
         await new Promise(resolve=>setTimeout(resolve,100));
       }
       if(!found)throw Error('请在右侧 + 的 Plugins 中选择“'+title+'”；若未出现，请刷新插件列表。');
-    }catch(error){ensure();if(!dialog.open)dialog.show();pathInput.value=path||'';say(error.message);content.replaceChildren(el('p','原生标签入口暂未找到。可在右侧 + → Plugins 打开，或临时使用独立窗口。'),button('临时独立窗口',()=>{mode=view;modeInput.value=view;dialog.close();dialog.showModal();void load(path);}));}
-    finally{launching=false;}
+    }catch(error){ensure();if(!dialog.open)dialog.show();pathInput.value=path||'';say(error.message);content.replaceChildren(el('p','原生标签入口暂未找到。可在右侧 + → Plugins 打开，或临时使用独立窗口。'),button('临时独立窗口',()=>{mode=view==='pdf'?'file':view;modeInput.value=mode;dialog.close();dialog.showModal();void load(path);}));}
+    finally{launching=false;if(pendingLaunch){const next=pendingLaunch;pendingLaunch=null;void openNativePanel(next.view,next.path);}}
   }
   async function load(raw,remember=true){
+    const pdf=content?.querySelector('iframe[data-pdf]')?.contentWindow?.__agcfPdf;
+    if(pdf?.isDirty()&&!window.confirm('当前 PDF 有未保存标注。确定离开并放弃这些标注吗？')){mode='file';modeInput.value=mode;pathInput.value=lastFile;return;}
     const path=helpers.normalizePath(raw);strip();const token=generation;
     if(!path){say('请输入有效的本地绝对路径。');pathInput.focus();return;}
     pathInput.value=path;say('正在读取…');
@@ -85,7 +91,15 @@
       const info=await api.inspectFile(path);if(token!==generation)return;
       say(`${info.name} · ${info.size.toLocaleString()} 字节`);
       if(info.kind==='directory'){await directoryView(info.path,token);return;}
-      if(info.kind==='native'){content.append(el('p','PDF、Markdown 使用官方原生查看器，保留原生标注与评论。'),button('在原生标签中打开',()=>nativeOpen(info.path)));return;}
+      if(pdfOnly&&!['directory','pdf'].includes(info.kind)){content.append(el('p','此标签用于 PDF 阅读与标注。请选择 PDF 文件，或输入目录浏览 PDF。'));say('请选择 PDF 文件。');return;}
+      if(info.kind==='pdf'){
+        if(!embedded){content.append(el('p','PDF 阅读与标注通过右侧插件标签提供。'),button('打开 PDF 标注标签',()=>openNativePanel('pdf',info.path)));return;}
+        const viewer=el('iframe',undefined,{'data-pdf':'',title:'PDF.js 阅读与标注',src:'/pdfjs/web/viewer.html?file=&localPath='+encodeURIComponent(info.path),style:'width:100%;height:100%;border:0;display:block',allow:'clipboard-write'});
+        window.__agcfLastPdfPath=info.path;void api.rememberPdf?.(info.path).catch(()=>{});
+        content.style.overflow='hidden';status.setAttribute('data-pdf','');status.title=info.path;content.append(viewer);say('PDF.js · '+info.name);
+        cleanup=()=>{delete window.__agcfLastPdfPath;content.style.overflow='';status.removeAttribute('data-pdf');status.removeAttribute('title');viewer.remove();};return;
+      }
+      if(info.kind==='native'){content.append(el('p','Markdown 使用官方原生查看器，保留原生标注与评论。'),button('在原生标签中打开',()=>nativeOpen(info.path)));return;}
       if(info.kind==='image'){await imageView(info,token);return;}
       if(info.kind==='text'){textView(info);return;}
       if(info.kind==='office'){
@@ -97,13 +111,21 @@
     }catch(e){if(token===generation)fail(e,()=>load(path,false));}
   }
   async function directoryView(path,token){
-    const entries=await api.readDirEntries(path);if(token!==generation)return;
+    const all=await api.readDirEntries(path);if(token!==generation)return;
+    const entries=pdfOnly?all.filter(item=>item.isDirectory||/\.pdf$/i.test(item.name)):all;
     const controls=el('div',undefined,{class:'tools'});
     const parent=path.replace(/[/\\]+$/,'').replace(/[/\\][^/\\]*$/,'')||'/';
-    controls.append(button('上级目录',()=>load(/^[a-z]:$/i.test(parent)?parent+'\\':parent)),button('后退',()=>{if(historyIndex>0){historyIndex--;load(history[historyIndex],false);}}),button('前进',()=>{if(historyIndex<history.length-1){historyIndex++;load(history[historyIndex],false);}}),button('此目录 Git 记录',()=>show('git',path)));
-    const list=el('div',undefined,{class:'list'});if(!entries.length)list.append(el('p','（空目录）'));
-    let offset=0,more;const append=()=>{more?.remove();const fragment=document.createDocumentFragment(),end=Math.min(entries.length,offset+100);for(;offset<end;offset++){const item=entries[offset];fragment.append(button(`${item.isDirectory?'目录 · ':''}${item.name}`,()=>load(item.path)));}list.append(fragment);if(offset<entries.length){more=button(`继续显示（剩余 ${entries.length-offset} 项）`,append);list.append(more);}};append();
-    content.append(controls,list);say(`${path} · ${entries.length} 项`);
+    controls.append(button('上级目录',()=>load(/^[a-z]:$/i.test(parent)?parent+'\\':parent)),button('后退',()=>{if(historyIndex>0){historyIndex--;load(history[historyIndex],false);}}),button('前进',()=>{if(historyIndex<history.length-1){historyIndex++;load(history[historyIndex],false);}}));
+    if(!pdfOnly)controls.append(button('此目录 Git 记录',()=>show('git',path)));
+    const list=el('div',undefined,{class:'list'});let visible=entries,offset=0,more;
+    const append=()=>{more?.remove();const fragment=document.createDocumentFragment(),end=Math.min(visible.length,offset+100);for(;offset<end;offset++){const item=visible[offset];fragment.append(button(`${item.isDirectory?'目录 · ':pdfOnly?'PDF · ':''}${item.name}`,()=>load(item.path)));}list.append(fragment);if(offset<visible.length){more=button(`继续显示（剩余 ${visible.length-offset} 项）`,append);list.append(more);}};
+    const render=()=>{list.replaceChildren();offset=0;more=null;if(!visible.length)list.append(el('p',pdfOnly?'此目录没有匹配的 PDF，请更换目录或文件名。':'（空目录）'));else append();};
+    if(pdfOnly){
+      content.append(el('h2','选择 PDF 文件',{style:'font:600 16px system-ui;margin:14px 12px 0'}),el('p','当前打开的是目录。点击下方 PDF 即可阅读和标注。',{style:'margin:0;padding:8px 12px'}));
+      const filter=el('input',undefined,{type:'search',class:'search','aria-label':'筛选 PDF 文件名',placeholder:'筛选 PDF 文件名'});filter.oninput=()=>{const query=filter.value.trim().toLocaleLowerCase();visible=entries.filter(item=>item.name.toLocaleLowerCase().includes(query));render();};controls.append(filter);
+    }
+    render();content.append(controls,list);
+    say(pdfOnly?`选择 PDF · ${entries.filter(item=>!item.isDirectory).length} 个 PDF · ${entries.filter(item=>item.isDirectory).length} 个目录`:`${path} · ${entries.length} 项`);
   }
   function textView(info){
     const wrap=el('div',undefined,{class:'fill'}),tools=el('div',undefined,{class:'tools'}),search=el('input',undefined,{class:'search','aria-label':'查找文本',placeholder:'查找文本'}),pre=el('pre',info.text,{class:'text'}),scroll=el('div',undefined,{class:'scroll',tabindex:'0','aria-label':'文件内容'});let offset=-1;
@@ -253,6 +275,6 @@
     branch.onchange=()=>{chosen=branch.value;skip=0;void commits();};filter.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();skip=0;void commits();}};
     tools.append(branch,filter,button('筛选',()=>{skip=0;void commits();}),button('未暂存差异',()=>working(false)),button('已暂存差异',()=>working(true)));split.append(list,detail);const wrap=el('div',undefined,{class:'fill'});wrap.append(tools,split);content.append(wrap);await commits();
   }
-  window.__agcfWorkbench=Object.freeze({openFile:path=>show('file',path),openGit:path=>show('git',path),isOpen:()=>!!dialog?.open});
+  window.__agcfWorkbench=Object.freeze({openPdf:path=>show('pdf',path),openFile:path=>show(/\.pdf$/i.test(path||'')?'pdf':'file',path),openGit:path=>show('git',path),isOpen:()=>!!dialog?.open});
   window.__agcfWorkbenchCleanup=()=>{disposed=true;strip();dialog?.close();host?.remove();host=null;delete window.__agcfWorkbench;delete window.__agcfWorkbenchCleanup;};
 })();

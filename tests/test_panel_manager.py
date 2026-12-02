@@ -34,6 +34,8 @@ class LaunchTests(unittest.TestCase):
                 self.assertFalse(config['plugins']['antigravity-core-fixes']['enabled'])
                 self.assertTrue(config['sidecars'][panel.PLUGIN_NAME+'/panel']['enabled'])
                 self.assertTrue((target/'sidecars/panel/native-data.mjs').is_file())
+                self.assertTrue((target/'assets/pdfjs/web/viewer.html').is_file())
+                self.assertTrue((target/'assets/pdfjs/web/wasm/openjpeg.wasm').is_file())
                 self.assertFalse((target/'runtime/main.cjs').exists())
                 self.assertFalse((target/'core/startup_recovery.cjs').exists())
                 self.assertTrue((target/'runtime-capabilities.json').is_file())

@@ -53,7 +53,8 @@
   historyButton.onclick=()=>window.__agcfWorkbench?.openGit(selected?.path || navigation.home);
   const refreshButton = document.createElement('button'); refreshButton.type='button'; refreshButton.textContent='刷新';
   refreshButton.onclick=()=>{directoryCache.clear();if(selected)select(selected.path,selected.name);};
-  actions.append(preview,historyButton,refreshButton); panel.prepend(actions);
+  const pdfButton=document.createElement('button');pdfButton.type='button';pdfButton.textContent='PDF 标注';pdfButton.onclick=()=>{const active=window.__antigravityActiveFilePath?.();window.__agcfWorkbench?.openPdf(/\.pdf$/i.test(active||'')?active:lastOpenedPdf||selected?.path||navigation.home);};
+  actions.append(preview,historyButton,pdfButton,refreshButton); panel.prepend(actions);
   const locationButton = panel.querySelector('.ag-nav-location');
   const upButton = panel.querySelector('.ag-nav-up');
   const menu = panel.querySelector('.ag-nav-menu');
@@ -68,6 +69,7 @@
   const hint = host.querySelector('.ag-floating-files-hint');
   let navigation = {home: '', projects: []};
   let selected = null;
+  let lastOpenedPdf=previousState?.lastOpenedPdf||'';
   let routeKey = '';
   let searchTimer = null;
   let activeSearch = null;
@@ -191,6 +193,7 @@
   }
 
   function openFile(filePath) {
+    if(/\.pdf$/i.test(filePath)&&window.__agcfWorkbench?.openPdf){lastOpenedPdf=filePath;window.__agcfWorkbench.openPdf(filePath);return;}
     const core = window.__antigravityToolkitCore;
     const open = core?.getOpenFileFn?.();
     if (!open || !core?.pathToCanonicalFileUri) {
@@ -208,10 +211,11 @@
     button.setAttribute('data-uri', uri);
     button.setAttribute('data-path', filePath);
     button.draggable = true;
-    // Native open remains the primary click. Shift+click explicitly uses the
-    // plugin viewer, so native tabs, annotations and file content stay intact.
+    // PDF uses its own reader tab. Other files keep native open; Shift+click
+    // requests the plugin viewer. Own this row click so it cannot reopen a
+    // different native tab through a bubbling file-link handler.
     const originalClick=button.onclick;
-    button.onclick=event=>{if(event.shiftKey){event.preventDefault();window.__agcfWorkbench?.openFile(filePath);}else originalClick?.(event);};
+    button.onclick=event=>{event.preventDefault();event.stopPropagation();if(event.shiftKey){window.__agcfWorkbench?.openFile(filePath);}else originalClick?.(event);};
     button.title = `${filePath}\n拖入聊天输入框以引用文件或目录\nShift + 单击：插件预览`;
   }
 
@@ -375,7 +379,7 @@
   attach();place();
   if(previousOpen){drawer.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.setAttribute('aria-label','收起文件树');place();void activate();}
   window.__agCrossProjectTreeCleanup = () => {
-    window.__agcfTreeState={open:!drawer.hidden,project:projectId(),selected};
+    window.__agcfTreeState={open:!drawer.hidden,project:projectId(),selected,lastOpenedPdf};
     disposed = true;
     observer.disconnect();
     clearInterval(poller);

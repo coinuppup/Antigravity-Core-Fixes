@@ -166,8 +166,12 @@ def runtime_audit(source, destination, home=None, platform=None, environ=None):
              ('sidecars/panel/sidecar.json', 'plugin/sidecars/panel/sidecar.json')]
     for name in ('desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js'):
         pairs.append(('core/' + name, 'core/' + name))
-    for name in ('main.mjs', 'resources.mjs', 'files.mjs', 'preview-files.mjs', 'git-reader.mjs', 'web-ui.mjs', 'native-data.mjs', 'cdp.mjs'):
+    for name in ('main.mjs', 'resources.mjs', 'files.mjs', 'preview-files.mjs', 'git-reader.mjs', 'web-ui.mjs', 'pdf-documents.mjs', 'pdf-viewer.mjs', 'native-data.mjs', 'cdp.mjs'):
         pairs.append(('sidecars/panel/' + name, 'plugin/sidecars/panel/' + name))
+    for resource in (source / 'assets/pdfjs').rglob('*'):
+        if resource.is_file():
+            relative = resource.relative_to(source).as_posix()
+            pairs.append((relative, relative))
     def same(installed, reviewed):
         try:
             candidate, reviewed_path = destination / installed, source / reviewed

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "reviewedAt": "2026-12-02",
-  "packageVersion": "1.4.1",
+  "packageVersion": "1.5.0",
   "boundary": {
     "officialBundleWrites": false,
     "officialResigning": false,
@@ -101,6 +101,12 @@
       "id": "native-sidecar-tabs",
       "implementation": "published-sidecar-ui",
       "migration": "implemented"
+    },
+    {
+      "id": "pdfjs-reading-annotations-save",
+      "implementation": "published-sidecar-ui-and-bundled-pdfjs",
+      "migration": "implemented",
+      "save": "explicit-user-action-with-source-digest-check"
     }
   ],
   "officialReferences": [

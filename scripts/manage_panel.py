@@ -110,6 +110,8 @@ def install():
             (staging / 'assets' / asset).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(SOURCE / 'assets' / asset, staging / 'assets' / asset)
 
+        shutil.copytree(SOURCE / 'assets' / 'pdfjs', staging / 'assets' / 'pdfjs')
+
         if replace:
             DESTINATION.rename(backup)
         moved = False

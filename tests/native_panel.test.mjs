@@ -9,7 +9,7 @@ test('official sidecar registers separate Git and file views, fixed resources an
  class Response {constructor(body,options){Object.assign(this,options,{body});}}
  class SidecarApp {page(path,fn){pages.set(path,fn);}api(path,fn){apis.set(path,fn);}async run(){running=true;}async close(){running=false;}}
  const app=await startWebUi({sdk:{SidecarApp,Response}});assert.equal(running,true);
- for(const path of ['/git','/files','/core/preview_workbench.js','/assets/xlsx.full.min.js'])assert.ok(pages.has(path));
+ for(const path of ['/git','/files','/pdf','/pdfjs/web/viewer.html','/pdfjs/build/pdf.worker.mjs','/pdfjs/web/wasm/openjpeg.wasm','/core/preview_workbench.js','/assets/xlsx.full.min.js'])assert.ok(pages.has(path));
  assert.ok(apis.has('/rpc'));new vm.Script(bootstrapSource);new vm.Script(startSource);
  assert.ok(panelHtml().includes('/preload.js'));
  assert.ok((await pages.get('/core/preview_workbench.js')()).body.includes('embedded'));
@@ -27,4 +27,10 @@ test('native panel context is scoped by conversation and mode, never by a global
  assert.equal(await panelRpc({method:'context',mode:'git',conversationId:'unknown'}),null);
  await assert.rejects(panelRpc({method:'asset',args:['../../secret']}),/未知/);
  assert.throws(()=>preparePanel({path:'https://evil.test'}),/本地绝对路径/);
+});
+
+test('PDF picker selection survives reload without issuing a reopen revision',async()=>{
+ const {mkdtemp,writeFile,rm,realpath}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const dir=await mkdtemp(join(tmpdir(),'agcf-context-'));
+ try{const path=join(dir,'paper.pdf');await writeFile(path,'%PDF-1.7\n%%EOF');preparePanel({mode:'pdf',path:dir,conversationId:'reader'});const before=await panelRpc({method:'context',mode:'pdf',conversationId:'reader'});await panelRpc({method:'rememberPdf',args:[path],conversationId:'reader'});const after=await panelRpc({method:'context',mode:'pdf',conversationId:'reader'});assert.equal(after.path,await realpath(path));assert.equal(after.revision,before.revision);assert.equal(await panelRpc({method:'context',mode:'pdf',conversationId:'other'}),null);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });

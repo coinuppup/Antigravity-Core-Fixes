@@ -22,7 +22,8 @@ export async function inspectFile(value) {
     if (!info.isFile()) throw Error('不支持设备或特殊文件。');
     const ext = path.extname(resolved).toLowerCase();
     const meta = {path:resolved,name:path.basename(resolved),size:info.size,modified:info.mtimeMs,ext};
-    if (['.pdf','.md','.markdown'].includes(ext)) return {...meta,kind:'native'};
+    if (ext==='.pdf') return {...meta,kind:'pdf'};
+    if (['.md','.markdown'].includes(ext)) return {...meta,kind:'native'};
     if (OFFICE_TYPES.has(ext)) return {...meta,kind:'office'};
     const image = IMAGE_TYPES[ext];
     const limit = image ? 25 * 1024 * 1024 : 2 * 1024 * 1024;

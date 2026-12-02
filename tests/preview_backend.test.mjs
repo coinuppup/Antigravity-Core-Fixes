@@ -28,7 +28,7 @@ test('file inspection handles Unicode text, directories, binary, images and nati
  assert.equal((await inspectFile(dir)).kind,'directory');
  const png=join(dir,'image.png');await writeFile(png,Buffer.from([137,80,78,71]));assert.equal((await inspectFile(png)).mime,'image/png');
  const binary=join(dir,'thing.bin');await writeFile(binary,Buffer.from([0,1,2]));assert.equal((await inspectFile(binary)).kind,'binary');
- for(const ext of ['md','pdf']){const file=join(dir,'file.'+ext);await writeFile(file,'test');assert.equal((await inspectFile(file)).kind,'native');}
+ for(const ext of ['md','pdf']){const file=join(dir,'file.'+ext);await writeFile(file,'test');assert.equal((await inspectFile(file)).kind,ext==='pdf'?'pdf':'native');}
  const html=join(dir,'untrusted.html');await writeFile(html,'<script>alert(1)</script>');assert.equal((await inspectFile(html)).kind,'text');
  await assert.rejects(inspectFile('https://evil.test/a'),/本地绝对路径/);
 }));

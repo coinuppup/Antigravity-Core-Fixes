@@ -25,7 +25,11 @@ const chrome=spawn(process.env.AGCF_BROWSER_BINARY||'/Applications/Google Chrome
 let ws,seq=0,navigation=0;const pending=new Map(),errors=[],dialogs=[];
 async function send(method,params={}){return new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(Error('CDP timeout: '+method));},30000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));});}
 async function evaluate(expression){const out=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(out.exceptionDetails)throw Error(out.exceptionDetails.exception?.description||out.exceptionDetails.text);return out.result?.value;}
-async function wait(expression){for(let i=0;i<200;i++){if(await evaluate(expression))return;await delay(100);}console.log('PDF_TIMEOUT_STATE',await evaluate(`JSON.stringify({page:window.pdfWindow?.PDFViewerApplication?.page,states:window.pdfWindow?.PDFViewerApplication?.pdfViewer?._pages?.map(p=>({id:p.id,state:p.renderingState,error:p.error?.message}))})`));throw Error('Timed out: '+expression);}
+async function wait(expression){
+ for(let i=0;i<200;i++){if(await evaluate(expression))return;await delay(100);}
+ const state=await evaluate(`(()=>{const w=document.querySelector('[data-agcf-workbench]')?.shadowRoot?.querySelector('iframe[data-pdf]')?.contentWindow;return {message:w?.document.getElementById('agcf-pdf-state')?.textContent,page:w?.PDFViewerApplication?.page};})()`);
+ throw Error('Timed out: '+expression+'; state='+JSON.stringify(state));
+}
 const shadow='document.querySelector("[data-agcf-workbench]")?.shadowRoot';
 async function reload(){const before=navigation;await send('Page.reload');for(let i=0;i<100&&navigation===before;i++)await delay(50);assert.ok(navigation>before);await ready();}
 async function ready(){await wait(`${shadow}?.querySelector('iframe[data-pdf]')?.contentWindow?.__agcfPdf?.ready`);await evaluate(`void(window.pdfWindow=${shadow}.querySelector('iframe[data-pdf]').contentWindow)`);await wait('pdfWindow.PDFViewerApplication.pdfViewer.getPageView(0)?.renderingState===3');}
@@ -77,6 +81,8 @@ try{
   preparePanel({mode:'pdf',path:process.env.AGCF_PDF_SAMPLE});await reload();
   const result=await evaluate(`(async()=>{const doc=pdfWindow.PDFViewerApplication.pdfDocument;const out=[];let figure3Page;for(let i=1;i<=doc.numPages;i++){const page=await doc.getPage(i);const text=(await page.getTextContent()).items.map(x=>x.str).join('');if(text.replace(/\s/g,'').includes('Principleoflowersurfaceprocessareadivision'))figure3Page=i;if(text.includes('Fig.3')||text.includes('Fig. 3')||text.includes('图3')||text.includes('图 3'))out.push(i);}return {pages:doc.numPages,figurePages:out,figure3Page};})()`);console.log('REAL_PDF '+JSON.stringify(result));
   const page=result.figure3Page||result.figurePages[1]||1;await evaluate(`pdfWindow.PDFViewerApplication.pdfViewer.currentScaleValue='page-fit';void 0`);await delay(150);await evaluate(`pdfWindow.PDFViewerApplication.pdfViewer.scrollPageIntoView({pageNumber:${page}});void 0`);await wait(`pdfWindow.PDFViewerApplication.pdfViewer.getPageView(${page-1})?.renderingState===3`);
+
+  const figurePixels=await evaluate(`(()=>{const c=pdfWindow.PDFViewerApplication.pdfViewer.getPageView(${page-1}).div.querySelector('canvas');const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let colored=0;for(let i=0;i<p.length;i+=4)if(p[i+2]>p[i]+12&&p[i+2]>150||p[i]>p[i+1]+10&&p[i+1]>p[i+2]+20&&p[i+1]>120)colored++;return colored;})()`);assert.ok(figurePixels>1000,'real PDF figure must contain blue/orange image pixels, not only captions');console.log('REAL_FIGURE_PIXELS '+figurePixels);
   const shot=await send('Page.captureScreenshot',{format:'png'});await writeFile(process.env.AGCF_PDF_SCREENSHOT||'/private/tmp/agcf-pdfjs-real.png',Buffer.from(shot.data,'base64'));
  }
  await send('Emulation.setDeviceMetricsOverride',{width:257,height:900,deviceScaleFactor:1,mobile:false});await delay(100);assert.ok(await evaluate(`(()=>{const doc=pdfWindow.document;return [...doc.querySelectorAll('[data-agcf-pdf-mode]')].every(b=>{const r=b.getBoundingClientRect();return r.width>20&&r.x>=0&&r.right<=pdfWindow.innerWidth;});})()`));console.log('PASS all five labelled PDF tools remain visible in a 257px sidebar');

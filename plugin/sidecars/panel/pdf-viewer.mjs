@@ -4,7 +4,7 @@ import {resourceURL} from './resources.mjs';
 import {readPdfDocument,savePdfDocument} from './pdf-documents.mjs';
 export const pdfBridgeCSS=`#agcf-pdf-savebar{position:absolute;inset:0 0 auto;height:40px;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:4px 8px;background:light-dark(#f5f5f5,#292929);color:light-dark(#202124,#eee);font:12px system-ui;border-bottom:1px solid #8886;z-index:1000}#agcf-pdf-state{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#agcf-pdf-savebar button{font:inherit;border:1px solid #8888;border-radius:5px;padding:5px 9px;background:light-dark(#fff,#383838);color:inherit;cursor:pointer}#agcf-pdf-savebar button:focus-visible{outline:2px solid #4285f4}#agcf-pdf-savebar button:disabled{opacity:.5;cursor:default}#agcf-pdf-tools{position:absolute;top:40px;left:0;right:0;height:36px;display:flex;gap:4px;padding:3px 8px;box-sizing:border-box;background:light-dark(#f5f5f5,#292929);z-index:1000;border-bottom:1px solid #8886}#agcf-pdf-tools button{flex:1;min-width:0;max-width:110px;border:1px solid #8888;border-radius:4px;background:light-dark(#fff,#383838);color:light-dark(#202124,#eee);font:12px system-ui;cursor:pointer}#agcf-pdf-tools button[aria-pressed=true]{background:#dbeafe;color:#172e69;border-color:#3575d3}#agcf-pdf-tools button:focus-visible{outline:2px solid #4285f4}#outerContainer{position:absolute;inset:76px 0 0;height:auto}#secondaryOpenFile,#editorSignature,#addSignature{display:none!important}`;
 export const pdfBridgeSource=String.raw`(()=>{
- let app,session,dirty=false,saving=false,ready=false,disposed=false,serializing=false,editRevision=0,pdfWorker,workerBlob;
+ let app,session,dirty=false,saving=false,ready=false,disposed=false,serializing=false,editRevision=0,pdfWorker;
  const query=new URLSearchParams(location.search),path=query.get('localPath');
  const transport=parent!==window&&parent.sidecar;
  const rawFetch=window.fetch.bind(window),token=parent!==window?new URLSearchParams(parent.location.search).get('token'):null;
@@ -16,9 +16,8 @@ export const pdfBridgeSource=String.raw`(()=>{
   try{
    if(!transport)throw Error('请从 Core Fixes 插件标签打开 PDF。');
    await import(authenticated('/pdfjs/build/pdf.mjs'));if(disposed)return;
-   const workerSource=await (await transport.fetch('/pdfjs/build/pdf.worker.mjs')).text();
-   const prelude='const __agcfRawFetch=self.fetch.bind(self);self.fetch=(input,options={})=>{const url=new URL(typeof input==="string"||input instanceof URL?input:input.url,'+JSON.stringify(location.href)+');if(url.protocol==='+JSON.stringify(location.protocol)+'&&url.host==='+JSON.stringify(location.host)+'){const headers=new Headers(options.headers||{});const token='+JSON.stringify(token)+';if(token)headers.set("X-Sidecar-Token",token);return __agcfRawFetch(input,{...options,headers});}return __agcfRawFetch(input,options);};\n';
-   workerBlob=URL.createObjectURL(new Blob([prelude,workerSource],{type:'application/javascript'}));pdfWorker=new Worker(workerBlob,{type:'module'});
+   pdfWorker=new Worker(authenticated('/pdfjs/build/pdf.worker.mjs'),{type:'module'});
+   pdfWorker.addEventListener('error',()=>say('PDF 线程加载失败，请刷新或使用原生打开。'));
    await import(authenticated('/pdfjs/web/viewer.mjs'));
   }catch(error){say('PDF 引擎加载失败：'+error.message+'。可点击原生打开。');}
  }
@@ -47,7 +46,8 @@ export const pdfBridgeSource=String.raw`(()=>{
    try{
     const response=await post('/pdf/document',{path});if(disposed)return;
     session=response.headers.get('X-Pdf-Session');const data=new Uint8Array(await response.arrayBuffer());
-    await app.open({data,useWorkerFetch:false,filename:path.split(/[\\/]/).pop()});
+    const resourceBase=new URL('/pdfjs/web/',location.href);
+    await app.open({data,useWorkerFetch:false,cMapUrl:new URL('cmaps/',resourceBase).href,standardFontDataUrl:new URL('standard_fonts/',resourceBase).href,wasmUrl:new URL('wasm/',resourceBase).href,iccUrl:new URL('iccs/',resourceBase).href,filename:path.split(/[\\/]/).pop()});
     if(disposed)return;await app.pdfLoadingTask.promise;await app.pdfViewer.firstPagePromise;
     if(disposed)return;
     const storage=app.pdfDocument.annotationStorage,set=storage.onSetModified,reset=storage.onResetModified;
@@ -79,7 +79,7 @@ export const pdfBridgeSource=String.raw`(()=>{
  void boot();
  window.__agcfPdf={isDirty:()=>dirty||saving,save:persist,get ready(){return ready;}};
  window.addEventListener('beforeunload',event=>{if(dirty||saving){event.preventDefault();event.returnValue='';}else event.stopImmediatePropagation();},{capture:true});
- window.addEventListener('pagehide',()=>{disposed=true;parent.document.removeEventListener('webviewerloaded',configure);document.removeEventListener('webviewerloaded',configure);app?.pdfLoadingTask?.destroy();pdfWorker?.terminate();if(workerBlob)URL.revokeObjectURL(workerBlob);window.fetch=rawFetch;},{once:true});
+ window.addEventListener('pagehide',()=>{disposed=true;parent.document.removeEventListener('webviewerloaded',configure);document.removeEventListener('webviewerloaded',configure);app?.pdfLoadingTask?.destroy();pdfWorker?.terminate();window.fetch=rawFetch;},{once:true});
 })();`;
 export async function registerPdfViewer(app,Response){
  const distribution=JSON.parse(await readFile(resourceURL('assets/pdfjs/distribution.json'),'utf8'));

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-12-02",
+  "reviewedAt": "2026-12-04",
   "packageVersion": "1.5.0",
   "boundary": {
     "officialBundleWrites": false,
@@ -39,9 +39,11 @@
       "migration": "host-owned"
     },
     {
-      "id": "proxy-inheritance",
-      "implementation": "os-process-environment",
-      "migration": "implemented"
+      "id": "launch-network-environment",
+      "implementation": "sanitized-default-with-explicit-macos-system-proxy-option",
+      "migration": "implemented",
+      "defaultProxyInjection": false,
+      "macDesktopSystemProxyOptIn": true
     },
     {
       "id": "reveal-file-clipboard",

@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { resourceURL } from './resources.mjs';
 import { Renderer } from './cdp.mjs';
 import { dispatch } from './files.mjs';
 import { createNativeData } from './native-data.mjs';
+import { startWebUi, preparePanel } from './web-ui.mjs';
 
 const plugin = 'antigravity-core-fixes-panel';
 const config = join(homedir(), '.gemini', 'config', 'config.json');
@@ -13,10 +15,12 @@ const profile = process.platform === 'win32'
   : join(homedir(), 'Library', 'Application Support', 'Antigravity');
 const binding = '__agcfCall_' + randomUUID().replaceAll('-', '');
 const assets = new Set(['jszip.min.js', 'xlsx.full.min.js', 'docx-preview.min.js', 'PptxViewJS.min.js']);
-const modules = await Promise.all(['desktop_compat.js', 'office_router.js', 'chat_enhancer.js', 'cross_project_tree.js']
-  .map(name => readFile(new URL('../../core/' + name, import.meta.url), 'utf8')));
+const modules = await Promise.all(['desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js']
+  .map(name => readFile(resourceURL('core/' + name), 'utf8')));
+// Parent UI modules and workspace ownership reload with official sidecar pages.
 const sessions = new Map();
-const runtimeSettings = JSON.parse(await readFile(new URL('../../runtime-settings.json',import.meta.url),'utf8').catch(()=>'{}'));
+const webUi=await startWebUi().catch(error=>{console.warn('[CoreFixes] native panel unavailable:',error.message);return null;});
+const runtimeSettings = JSON.parse(await readFile(resourceURL('runtime-settings.json'),'utf8').catch(()=>'{}'));
 
 function rendererBridge(name, origin) {
   if (window.top !== window || location.origin !== origin) return;
@@ -34,13 +38,17 @@ function rendererBridge(name, origin) {
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(Error('文件请求超时'));
-      }, 20000);
+      }, method==='chooseNavigationFolder'?120000:20000);
       pending.set(id, { resolve, reject, timer });
       send(JSON.stringify({ id, method, args }));
     });
   }
   const api = Object.freeze({
+    preparePanel: request => call('preparePanel', request),
+    inspectFile: path => call('inspectFile', path),
+    gitRead: request => call('gitRead', request),
     listNavigationRoots: () => call('listNavigationRoots'),
+    chooseNavigationFolder: () => call('chooseNavigationFolder'),
     readDirEntries: path => call('readDirEntries', path),
     searchNavigationFiles: (...args) => call('searchNavigationFiles', ...args),
     readFileBytes: async path => {
@@ -50,6 +58,7 @@ function rendererBridge(name, origin) {
         : response;
     },
     readFileText: path => call('readFileText', path),
+    getOfficeViewerSource: asset => call('getOfficeViewerAsset', asset, 'source'),
     getOfficeViewerAsset: asset => call('getOfficeViewerAsset', asset),
     revealInExplorer: path => call('revealInExplorer', path),
     getConversationTurns: id => call('getConversationTurns', id),
@@ -74,7 +83,7 @@ function rendererBridge(name, origin) {
       else request.resolve(value);
     },
     dispose() {
-      for (const cleanup of ['__agCrossProjectTreeCleanup', '__antigravityOfficeRouterCleanup', '__antigravityChatEnhancerCleanup']) {
+      for (const cleanup of ['__agcfWorkbenchCleanup', '__agCrossProjectTreeCleanup', '__antigravityOfficeRouterCleanup', '__antigravityChatEnhancerCleanup']) {
         try { window[cleanup]?.(); } catch {}
       }
       for (const request of pending.values()) {
@@ -112,11 +121,19 @@ async function handleCall(session, event) {
     if (request.method === 'getOfficeViewerAsset') {
       const [asset] = request.args;
       if (!assets.has(asset)) throw Error('未知的预览组件');
+      if (request.args[1] === 'source') {
+        if (asset !== 'xlsx.full.min.js') throw Error('此组件不支持后台解析。');
+        value = await readFile(resourceURL('assets/' + asset), 'utf8');
+      } else {
       if (asset === 'PptxViewJS.min.js') {
-        await evaluate(session, current, await readFile(new URL('../../assets/chart.umd.min.js', import.meta.url), 'utf8') + '\n;void 0;');
+        await evaluate(session, current, await readFile(resourceURL('assets/chart.umd.min.js'), 'utf8') + '\n;void 0;');
       }
-      const source = await readFile(new URL('../../assets/' + asset, import.meta.url), 'utf8');
+      const source = await readFile(resourceURL('assets/' + asset), 'utf8');
       await evaluate(session, current, source + '\n;void 0;');
+      }
+    } else if(request.method === 'preparePanel') {
+      if(!webUi)throw Error('原生插件视图尚未启动，请刷新插件列表。');
+      value=preparePanel(request.args[0]);
     } else if(request.method === 'focusWindow') {
       await session.renderer.send('Page.bringToFront');value=true;
     } else if(session.nativeData.has(request.method)) {
@@ -124,8 +141,8 @@ async function handleCall(session, event) {
     } else {
       value = await dispatch(request.method, request.args);
     }
-  } catch {
-    error = '无法访问请求的文件、目录或预览组件';
+  } catch (failure) {
+    error = String(failure?.message || '无法访问请求的文件、目录或预览组件').slice(0, 600);
   }
   try {
     if (session.mounted === current) {
@@ -243,6 +260,7 @@ let stopping = false;
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
     stopping = true;
+    void webUi?.close();
     void Promise.all([...sessions.values()].map(detach));
   });
 }

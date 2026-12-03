@@ -1,7 +1,29 @@
 {
   "command": "node",
-  "args": ["main.mjs"],
+  "args": [
+    "main.mjs"
+  ],
   "restart_policy": "always",
   "display_name": "Antigravity Core Fixes",
-  "has_web_ui": false
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "Core Fixes",
+    "views": [
+      {
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "path": "/git",
+        "title": "Git 记录 · Core Fixes"
+      },
+      {
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "path": "/files",
+        "title": "文件预览 · Core Fixes"
+      },
+      {
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "path": "/pdf",
+        "title": "PDF 阅读与标注 · Core Fixes"
+      }
+    ]
+  }
 }

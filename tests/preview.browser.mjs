@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import {spawn,execFileSync} from 'node:child_process';
 import {mkdtemp,readFile,writeFile,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
 import {dispatch} from '../plugin/sidecars/panel/files.mjs';
 const require=createRequire(import.meta.url),XLSX=require('../assets/xlsx.full.min.js'),JSZip=require('../assets/jszip.min.js');
 const binary=process.env.AGCF_BROWSER_BINARY;if(!binary)throw Error('Set AGCF_BROWSER_BINARY to a Chromium executable.');
+const fixture=createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html; charset=utf-8'}).end('<!doctype html><html><head></head><body></body></html>'));
+await new Promise(resolve=>fixture.listen(0,'127.0.0.1',resolve));
 const temp=await mkdtemp(join(tmpdir(),'agcf-browser-')),profile=join(temp,'profile');
 const chrome=spawn(binary,['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
 let ws;const errors=[];let sequence=0;const pending=new Map();
@@ -32,13 +35,23 @@ try{
   }
  };
  await send('Runtime.enable');await send('Runtime.addBinding',{name:'agcfTestCall'});
+ await send('Page.navigate',{url:'http://127.0.0.1:'+fixture.address().port});await wait('location.protocol==="http:"&&document.readyState==="complete"');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  await evaluate(`document.body.innerHTML='<article id="native-sentinel">Original native content</article>';window.testPending=new Map();window.testId=0;window.agcfTestReply=(id,error,value)=>{const p=testPending.get(id);if(!p)return;testPending.delete(id);error?p.reject(Error(error)):p.resolve(value);};window.testCall=(method,...args)=>new Promise((resolve,reject)=>{const id=++testId;testPending.set(id,{resolve,reject});agcfTestCall(JSON.stringify({id,method,args}));});window.antigravityFS={inspectFile:p=>testCall('inspectFile',p),gitRead:q=>testCall('gitRead',q),readDirEntries:p=>testCall('readDirEntries',p),getOfficeViewerSource:p=>testCall('getOfficeViewerAsset',p,'source'),getOfficeViewerAsset:p=>testCall('getOfficeViewerAsset',p),readFileText:p=>testCall('readFileText',p),readFileBytes:async p=>{const out=await testCall('readFileBytes',p);return out?.base64?Uint8Array.from(atob(out.base64),c=>c.charCodeAt(0)):out;},revealInExplorer:()=>Promise.resolve(true)};window.__antigravityToolkitCore={getOpenFileFn:()=>uri=>{window.testNativeUri=uri;},pathToCanonicalFileUri:path=>'file://'+path.split('/').map(encodeURIComponent).join('/')};`);
  for(const name of ['preview_helpers.js','office_router.js','preview_workbench.js'])await evaluate(await readFile(new URL('../core/'+name,import.meta.url),'utf8'));
  const treeResults=[];
  async function treeScenario(source,label){
-  await evaluate(`delete window.__agcfTreeState;window.testOriginalApi=window.antigravityFS;window.testTreeReads=0;window.testTreePlace=0;window.testTreeAttach=0;window.antigravityFS={...testOriginalApi,listNavigationRoots:async()=>({home:'/fixture',projects:[]}),readDirEntries:async()=>{window.testTreeReads++;return Array.from({length:2000},(_,i)=>({name:'file-'+i+'.txt',path:'/fixture/file-'+i+'.txt',isDirectory:false}));}};`);
+  await evaluate(`delete window.__agcfTreeState;window.testOriginalApi=window.antigravityFS;window.testTreeReads=0;window.testTreePlace=0;window.testTreeAttach=0;window.antigravityFS={...testOriginalApi,chooseNavigationFolder:async()=>'/fixture/custom 中文',listNavigationRoots:async()=>({home:'/fixture',projects:[{id:'fixture-project',name:'演示项目',folders:[{path:'/fixture/project',name:'project'}]}]}),readDirEntries:async()=>{window.testTreeReads++;return Array.from({length:2000},(_,i)=>({name:'file-'+i+'.txt',path:'/fixture/file-'+i+'.txt',isDirectory:false}));}};`);
   const instrumented=source.replace('function place() {','function place() { window.testTreePlace++;').replace('function attach() {','function attach() { window.testTreeAttach++;');
   await evaluate(instrumented);await delay(150);
+  if(label==='optimized'){
+   assert.equal(await evaluate(`!!document.querySelector('.ag-floating-files')`),false);
+   await evaluate(`(()=>{const dock=document.createElement('div');dock.id='test-composer-dock';dock.style.cssText='position:fixed;bottom:20px;left:80px;right:80px;display:flex;flex-direction:column';dock.innerHTML='<div id="antigravity.agentSidePanelInputBox" style="border:1px solid #aaa;border-radius:16px;padding:16px"><div data-lexical-editor="true" contenteditable="true">Draft remains intact</div></div>';document.body.append(dock);})()`);
+   await wait(`!!document.querySelector('.ag-floating-files-toggle')`);
+   assert.equal(await evaluate(`document.querySelector('.ag-floating-files').nextElementSibling.id`),'antigravity.agentSidePanelInputBox');
+   const size=await evaluate(`(()=>{const t=document.querySelector('.ag-floating-files-toggle'),s=getComputedStyle(t),r=t.getBoundingClientRect();return {height:r.height,font:s.fontSize,icon:t.querySelector('svg').getBoundingClientRect().width,position:getComputedStyle(t.parentElement).position};})()`);
+   assert.deepEqual(size,{height:23,font:'12px',icon:15,position:'relative'});
+  }
   const closedReads=await evaluate('window.testTreeReads');
   await evaluate(`document.querySelector('.ag-floating-files-toggle').click()`);
   await wait(`document.querySelectorAll('.ag-nav-tree .ag-nav-row').length>1`);
@@ -49,11 +62,63 @@ try{
   const dragLayoutWrites=await evaluate('window.testTreePlace');
   const result={label,closedReads,initialRows,chatMutationChecks,dragLayoutWrites};treeResults.push(result);
   if(label==='optimized'){
-   assert.equal(closedReads,0);assert.ok(initialRows<=102);assert.equal(chatMutationChecks,0);assert.ok(dragLayoutWrites<=3);
+   assert.equal(closedReads,0);assert.ok(initialRows<=102);assert.equal(chatMutationChecks,0);assert.equal(dragLayoutWrites,0);
+   assert.deepEqual(await evaluate(`(()=>{const r=document.querySelector('.ag-floating-files-drawer').getBoundingClientRect();return {width:r.width,height:r.height};})()`),{width:350,height:410});
+   assert.equal(await evaluate(`(()=>{const d=document.querySelector('.ag-floating-files-drawer'),r=d.getBoundingClientRect(),cover=document.createElement('button');cover.style.cssText='position:fixed;inset:0;z-index:2147483647';document.body.append(cover);const clear=d.contains(document.elementFromPoint(r.left+20,r.top+20));cover.remove();return clear&&d.matches(':popover-open');})()`),true);
    await evaluate(`document.querySelector('.ag-nav-tree button:last-child').click()`);assert.ok(await evaluate(`document.querySelectorAll('.ag-nav-tree .ag-nav-row').length<=202`));
    assert.equal(await evaluate(`document.querySelector('.ag-floating-files-drawer').hidden`),false);
    const beforeReopen=await evaluate('window.testTreeReads');await evaluate(`(()=>{const t=document.querySelector('.ag-floating-files-toggle');for(let i=0;i<6;i++)t.click();})()`);await delay(100);assert.equal(await evaluate('window.testTreeReads'),beforeReopen);
-   console.log('PASS closed panel performs no directory reads; bounded rows; chat updates ignored; drag frame coalescing; reopen reuses content');
+   await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);assert.equal(await evaluate(`document.querySelector('.ag-floating-files-drawer').hidden`),true);
+   await evaluate(`document.querySelector('.ag-floating-files-toggle').click();document.getElementById('native-sentinel').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);assert.equal(await evaluate(`document.querySelector('.ag-floating-files-drawer').hidden`),true);
+   await evaluate(`document.querySelector('.ag-floating-files-toggle').click();document.querySelector('.ag-nav-add').click()`);await wait(`document.querySelector('.ag-nav-location').title==='/fixture/custom 中文'`);
+   await evaluate(`document.querySelector('.ag-nav-location').click()`);assert.equal(await evaluate(`document.querySelectorAll('.ag-nav-option').length`),2);
+   await evaluate(instrumented);await wait(`document.querySelector('.ag-nav-location').title==='/fixture/custom 中文'`);
+   await evaluate(`document.querySelector('.ag-nav-location').click();[...document.querySelectorAll('.ag-nav-remove')].find(b=>b.title.includes('custom 中文')).click()`);
+   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('ag-project-files-folders')).custom.length`),0);
+   await evaluate(`[...document.querySelectorAll('.ag-nav-remove')].find(b=>b.title.includes('演示项目')).click()`);assert.equal(await evaluate(`document.querySelectorAll('.ag-nav-remove').length`),0);
+   await evaluate(`[...document.querySelectorAll('.ag-nav-menu button')].find(b=>b.textContent.startsWith('恢复已移除')).click()`);assert.equal(await evaluate(`document.querySelectorAll('.ag-nav-remove').length`),1);
+   assert.equal(await evaluate(`antigravityFS.listNavigationRoots().then(value=>value.projects.length)`),1);
+   assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('ag-project-files-folders')).hidden`),[]);
+   await evaluate(`window.testPickerRoute=location.href;window.antigravityFS.chooseNavigationFolder=()=>new Promise(resolve=>{window.testFinishPicker=resolve;});document.querySelector('.ag-nav-add').click();history.pushState({},'', '?project=fixture-project');dispatchEvent(new PopStateEvent('popstate'));window.testFinishPicker('/fixture/late folder')`);
+   await wait(`!document.querySelector('.ag-nav-add').disabled`);
+   assert.equal(await evaluate(`document.querySelector('.ag-nav-location').title`),'/fixture/project');
+   assert.ok((await evaluate(`JSON.parse(localStorage.getItem('ag-project-files-folders')).custom`)).includes('/fixture/late folder'));
+   await evaluate(`document.querySelector('.ag-nav-location').click();[...document.querySelectorAll('.ag-nav-remove')].find(b=>b.title.includes('late folder')).click()`);
+   assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('ag-project-files-folders')).hidden`),[]);
+   assert.equal(await evaluate(`[...document.querySelectorAll('.ag-nav-menu button')].some(b=>b.textContent.startsWith('恢复已移除'))`),false);
+   await evaluate(`history.replaceState({},'',testPickerRoute);dispatchEvent(new PopStateEvent('popstate'))`);
+   await evaluate(`window.testTreeSearches=0;window.antigravityFS.searchNavigationFiles=async()=>{testTreeSearches++;return {items:[{name:'matched.txt',path:'/fixture/matched.txt',isDirectory:false}]};};(()=>{const input=document.querySelector('.ag-nav-search input');input.value='matched';input.dispatchEvent(new Event('input'));})()`);
+   await wait(`document.querySelector('.ag-nav-tree').textContent.includes('matched.txt')`);
+   await evaluate(`document.querySelector('.ag-floating-files-close').click();document.querySelector('.ag-floating-files-toggle').click()`);await delay(120);
+   assert.equal(await evaluate(`testTreeSearches`),1);
+   await evaluate(`(()=>{const input=document.querySelector('.ag-nav-search input');input.value='obsolete';input.dispatchEvent(new Event('input'));document.querySelector('.ag-nav-up').click();})()`);await delay(350);
+   assert.equal(await evaluate(`testTreeSearches`),1);
+   await evaluate(`(()=>{const dock=document.getElementById('test-composer-dock'),replacement=dock.cloneNode(true);replacement.querySelector('.ag-floating-files').remove();dock.replaceWith(replacement);})()`);await delay(180);
+   assert.equal(await evaluate(`document.querySelectorAll('.ag-floating-files').length`),1);
+   assert.equal(await evaluate(`document.querySelector('.ag-floating-files-drawer').matches(':popover-open')`),true);
+   assert.equal(await evaluate(`document.querySelector('.ag-floating-files-toggle').getAttribute('aria-expanded')`),'true');
+   assert.equal(await evaluate(`document.querySelector('[data-lexical-editor]').textContent`),'Draft remains intact');
+   await evaluate(`document.documentElement.style.cssText='--background:#F9F9F9;--foreground:#101010;--secondary:#e9e9e9;--border:#d2d4d7;--muted-foreground:#60646b;--ring:#1476bb';document.body.style.cssText='background:var(--background);color:var(--foreground);font:14px system-ui'`);
+   for(const [width,height] of [[320,640],[480,300],[768,900],[1440,900]]){
+    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await delay(80);
+    const bounds=await evaluate(`(()=>{const r=document.querySelector('.ag-floating-files-drawer').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};})()`);
+    assert.ok(bounds.left>=7&&bounds.right<=width-7&&bounds.top>=7&&bounds.bottom<=height-7,JSON.stringify(bounds));
+    assert.equal(bounds.width,Math.min(350,width-16));
+    await evaluate(`if(document.querySelector('.ag-nav-menu').hidden)document.querySelector('.ag-nav-location').click()`);
+    const menuBounds=await evaluate(`document.querySelector('.ag-nav-menu').getBoundingClientRect().toJSON()`);
+    assert.ok(menuBounds.top>=7&&menuBounds.bottom<=Math.min(height-7,bounds.bottom),JSON.stringify(menuBounds));
+    await evaluate(`document.querySelector('.ag-nav-location').click()`);
+   }
+   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});await delay(80);
+   if(process.env.AGCF_TREE_SCREENSHOT_DIR){
+    for(const theme of ['light','dark']){
+     if(theme==='dark')await evaluate(`document.documentElement.style.cssText='--background:#181818;--foreground:#ededed;--secondary:#303030;--border:#494c51;--muted-foreground:#b3b6bd;--ring:#76b8eb'`);
+     const shot=await send('Page.captureScreenshot',{format:'png'});await writeFile(join(process.env.AGCF_TREE_SCREENSHOT_DIR,'composer-files-'+theme+'.png'),Buffer.from(shot.data,'base64'));
+    }
+   }
+   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ag-floating-files-toggle')).color===getComputedStyle(document.body).color`),true);
+   await evaluate(`document.getElementById('test-composer-dock').remove()`);await delay(180);assert.equal(await evaluate(`!!document.querySelector('.ag-floating-files')`),false);
+   console.log('PASS composer-mounted dimensions; lazy reads; pagination; no chat rescans; folder add/remove/restore; no custom tombstones; late picker isolated by route; search cache and timer cancellation; open-popover SPA remount; bounded dropdowns; themes and cleanup');
   }
   await evaluate('window.__agCrossProjectTreeCleanup();window.antigravityFS=window.testOriginalApi;delete window.testOriginalApi;');
  }
@@ -96,4 +161,4 @@ try{
  await evaluate(await readFile(new URL('../core/office_router.js',import.meta.url),'utf8'));await evaluate(await readFile(new URL('../core/preview_workbench.js',import.meta.url),'utf8'));
  await evaluate(`window.__agcfWorkbench.openGit(${JSON.stringify(repo)})`);await wait(`${main}.querySelector('.commit')`);assert.equal(await evaluate(`${shadow}.querySelector('dialog').matches(':modal')`),false);console.log('PASS official sidecar embedded layout uses no modal backdrop or focus lock');
  await evaluate('window.__agcfWorkbenchCleanup()');assert.equal(await evaluate('!!document.querySelector("[data-agcf-workbench]")'),false);console.log('PASS native content preserved, no uncaught errors, cleanup');
-} finally{ws?.close();chrome.kill('SIGTERM');for(const p of pending.values()){clearTimeout(p.timer);p.j(Error('closed'));}await delay(300);await rm(temp,{recursive:true,force:true});}
+} finally{ws?.close();chrome.kill('SIGTERM');for(const p of pending.values()){clearTimeout(p.timer);p.j(Error('closed'));}await delay(300);await rm(temp,{recursive:true,force:true});await new Promise(resolve=>fixture.close(resolve));}

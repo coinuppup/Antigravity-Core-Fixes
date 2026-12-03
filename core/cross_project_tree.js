@@ -1,43 +1,54 @@
 /* Browse registered project folders without changing the active conversation. */
 (() => {
-  const previousState=window.__agcfTreeState;
-  const previousOpen = previousState?.open ?? (document.querySelector('.ag-floating-files-drawer')?.hidden === false);
+  const previousDrawer=document.querySelector('.ag-floating-files-drawer');
+  const previousOpen = previousDrawer ? !previousDrawer.hidden : !!window.__agcfTreeState?.open;
   window.__agCrossProjectTreeCleanup?.();
+  const previousState=window.__agcfTreeState;
   const api = window.antigravityFS;
   if (!api?.listNavigationRoots || !api?.readDirEntries) return;
 
   const style = document.createElement('style');
   style.id = 'ag-cross-project-tree-style';
   style.textContent = `
+    .ag-floating-files,.ag-floating-files *{box-sizing:border-box}
     .ag-nav-panel{position:relative;display:flex;flex-direction:column;min-height:0;padding:0 10px;gap:8px;font:13px system-ui;color:var(--foreground)}
     .ag-nav-controls{display:flex;gap:4px;align-items:center}
-    .ag-nav-controls button,.ag-nav-menu button,.ag-nav-row{border:0;background:transparent;color:inherit;cursor:pointer;border-radius:6px;text-align:left}
-    .ag-nav-controls button{padding:5px 7px;background:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ag-nav-controls button,.ag-nav-menu button,.ag-nav-row{border:0;background:transparent;color:inherit;cursor:pointer;border-radius:6px;text-align:left;font:inherit}
+    .ag-nav-controls>button{padding:5px 7px;background:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .ag-nav-controls .ag-nav-location{flex:1;min-width:0}
-    .ag-nav-controls button:hover,.ag-nav-menu button:hover,.ag-nav-row:hover{background:var(--secondary)}
-    .ag-nav-menu{position:absolute;top:29px;left:8px;right:8px;z-index:30;max-height:280px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--background);box-shadow:0 8px 24px #0003;padding:4px}
+    .ag-nav-controls>button:hover,.ag-nav-menu button:hover,.ag-nav-row:hover{background:var(--secondary)}
+    .ag-nav-controls button:disabled{color:var(--muted-foreground);cursor:default}
+    .ag-nav-menu{position:absolute;top:100%;left:0;right:0;z-index:30;max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--background);box-shadow:0 8px 24px #0003;padding:4px}
     .ag-nav-menu button{display:block;width:100%;padding:6px 8px}
+    .ag-nav-menu .ag-nav-option{display:flex;align-items:center;gap:4px}
+    .ag-nav-menu .ag-nav-option>button:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .ag-nav-menu .ag-nav-remove{flex:none;width:28px;height:28px;padding:4px;color:var(--muted-foreground)}
+    .ag-nav-remove svg,.ag-nav-add svg{width:16px;height:16px;display:block}
     .ag-nav-menu small{display:block;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .ag-nav-search{display:flex;gap:4px}
-    .ag-nav-search input{min-width:0;flex:1;padding:5px 7px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground)}
-    .ag-nav-search select{max-width:90px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground)}
+    .ag-nav-search input{min-width:0;flex:1;padding:5px 7px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground);font:inherit}
+    .ag-nav-search select{max-width:90px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground);font:inherit}
+    .ag-nav-search input::placeholder{color:var(--muted-foreground);opacity:1}
+    .ag-nav-menu,.ag-nav-tree{scrollbar-width:thin;scrollbar-color:var(--border) var(--background)}
     .ag-nav-tree{min-height:0;overflow:auto;flex:1;border-top:1px solid var(--border);padding-top:5px}
-    .ag-nav-row{content-visibility:auto;contain-intrinsic-size:auto 32px;display:flex;align-items:center;gap:7px;width:100%;padding:5px 8px;min-width:0;min-height:32px}
-    .ag-nav-row:focus-visible,.ag-floating-files-toggle:focus-visible,.ag-floating-files-close:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+    .ag-nav-row{content-visibility:auto;contain-intrinsic-size:auto 29px;display:flex;align-items:center;gap:7px;width:100%;padding:4px 7px;min-width:0;min-height:29px}
+    .ag-floating-files button:focus-visible,.ag-floating-files input:focus-visible,.ag-floating-files select:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
     .ag-nav-row img{width:16px;height:16px;flex:none;pointer-events:none}
     .ag-nav-row .ag-nav-chevron{width:10px;flex:none;color:var(--muted-foreground);font-size:11px}
     .ag-nav-row .ag-nav-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .ag-nav-children{margin-left:15px;padding-left:11px;border-left:1px solid var(--border)}
     .ag-nav-status{padding:8px;color:var(--muted-foreground)}
-    .ag-floating-files{position:fixed;z-index:45;width:44px;height:44px;pointer-events:none}
-    .ag-floating-files-toggle{position:relative;z-index:1;pointer-events:auto;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--border);border-radius:13px;background:var(--background);color:var(--foreground);box-shadow:0 5px 18px #0002;cursor:grab;touch-action:none}
-    .ag-floating-files-toggle:active{cursor:grabbing}
-    .ag-floating-files-toggle img{width:22px;height:22px;pointer-events:none}
-    .ag-floating-files-drawer{position:absolute;display:flex;flex-direction:column;width:min(360px,calc(100vw - 24px));height:min(620px,calc(100vh - 24px));min-height:0;padding:10px 0;border:1px solid var(--border);border-radius:12px;background:var(--background);box-shadow:0 12px 36px #0003;pointer-events:auto}
+    .ag-floating-files{position:relative;flex:none;width:max-content;max-width:100%;margin:0 0 3px 6px;color:var(--foreground)}
+    .ag-floating-files[hidden]{display:none}
+    .ag-floating-files-toggle{display:flex;align-items:center;gap:5px;width:max-content;margin:0;padding:3px 6px;border:0;border-radius:5px;background:transparent;color:inherit;cursor:pointer;font:12px/17px system-ui}
+    .ag-floating-files-toggle:hover{background:var(--secondary)}
+    .ag-floating-files-toggle svg{width:15px;height:15px;flex:none;pointer-events:none}
+    .ag-floating-files-drawer{position:fixed;inset:auto;margin:0;z-index:2147483004;box-sizing:border-box;display:flex;flex-direction:column;width:min(350px,calc(100vw - 16px));height:410px;min-height:0;padding:10px 0;border:1px solid var(--border);border-radius:12px;background:var(--background);color:var(--foreground);box-shadow:0 8px 30px #0003;font:13px/1.4 system-ui}
+    .ag-floating-files-drawer[popover]:not(:popover-open){display:none}
     .ag-floating-files-drawer[hidden]{display:none}
-    .ag-floating-files-heading{display:flex;align-items:center;justify-content:space-between;padding:2px 12px 10px;font-size:13px;font-weight:600}
-    .ag-floating-files-hint{padding:0 12px 9px;color:var(--muted-foreground);font-size:11px}
-    .ag-floating-files-close{border:0;background:transparent;color:var(--muted-foreground);border-radius:5px;cursor:pointer;font-size:20px;line-height:1}
+    .ag-floating-files-heading{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;padding:0 12px 6px;font-size:13px;font-weight:600}
+    .ag-floating-files-hint{flex-shrink:0;padding:0 12px 9px;color:var(--muted-foreground);font-size:11px}
+    .ag-floating-files-close{width:28px;height:26px;border:0;background:transparent;color:var(--muted-foreground);border-radius:5px;cursor:pointer;font-size:20px;line-height:1}
     .ag-floating-files-drawer .ag-nav-panel{flex:1;min-height:0}
   `;
   document.head.appendChild(style);
@@ -57,15 +68,24 @@
   actions.append(preview,historyButton,pdfButton,refreshButton); panel.prepend(actions);
   const locationButton = panel.querySelector('.ag-nav-location');
   const upButton = panel.querySelector('.ag-nav-up');
+  const addButton=document.createElement('button');addButton.type='button';addButton.className='ag-nav-add';addButton.title='添加文件夹';addButton.setAttribute('aria-label',addButton.title);
+  addButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 4v12M4 10h12"/></svg>';
+  upButton.after(addButton);
   const menu = panel.querySelector('.ag-nav-menu');
+  locationButton.parentElement.style.position='relative';
+  locationButton.parentElement.append(menu);
   const searchInput = panel.querySelector('input');
   const scopeSelect = panel.querySelector('select');
   const tree = panel.querySelector('.ag-nav-tree');
   const host = document.createElement('div');
   host.className = 'ag-floating-files';
-  host.innerHTML = '<button type="button" class="ag-floating-files-toggle" aria-label="打开文件树" aria-expanded="false" title="文件树 · 拖动图标可移动"><img src="/symbols-icons/icons/folders/folder.svg" alt=""></button><div class="ag-floating-files-drawer" hidden><div class="ag-floating-files-heading"><span>文件树</span><button type="button" class="ag-floating-files-close" aria-label="收起文件树">×</button></div><div class="ag-floating-files-hint"></div></div>';
+  host.hidden = true;
+  host.innerHTML = '<button type="button" class="ag-floating-files-toggle" aria-label="打开文件树" aria-haspopup="dialog" aria-controls="ag-project-files" aria-expanded="false" title="项目文件"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M2 6V4.5A1.5 1.5 0 0 1 3.5 3h4l2 2H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z"/></svg><span>文件</span></button><div id="ag-project-files" class="ag-floating-files-drawer" role="dialog" aria-label="项目文件" hidden><div class="ag-floating-files-heading"><span>项目文件</span><button type="button" class="ag-floating-files-close" aria-label="收起文件树">×</button></div><div class="ag-floating-files-hint"></div></div>';
   const toggle = host.querySelector('.ag-floating-files-toggle');
   const drawer = host.querySelector('.ag-floating-files-drawer');
+  // Keep the anchored panel above native chat controls and ancestor clipping,
+  // without introducing a modal backdrop or moving the launcher out of flow.
+  if(typeof drawer.showPopover==='function')drawer.setAttribute('popover','manual');
   const hint = host.querySelector('.ag-floating-files-hint');
   let navigation = {home: '', projects: []};
   let selected = null;
@@ -79,15 +99,27 @@
   let needsRender = true;
   let navigationPromise = null;
   const directoryCache = new Map();
-  const metrics = {layoutFrames:0,directoryRequests:0,renderedRows:0,attachChecks:0};
-  window.__agcfTreeMetrics = metrics;
   let disposed = false;
+  const foldersKey='ag-project-files-folders';
+  const maxSavedFolders=200;
+  let customFolders=[],hiddenFolders=new Set();
+  const validFolder=value=>typeof value==='string'&&value.length<=8192&&!/[\u0000-\u001f\u007f]/.test(value)&&(/^[a-z]:[\\/]/i.test(value)||value.startsWith('/'));
+  try {
+    const saved=JSON.parse(localStorage.getItem(foldersKey));
+    customFolders=Array.isArray(saved?.custom)?[...new Set(saved.custom.filter(validFolder))].slice(-maxSavedFolders):[];
+    hiddenFolders=new Set(Array.isArray(saved?.hidden)?saved.hidden.filter(validFolder).slice(-maxSavedFolders):[]);
+  } catch (_) {}
+  function saveFolders(){
+    hiddenFolders=new Set([...hiddenFolders].slice(-maxSavedFolders));
+    try{localStorage.setItem(foldersKey,JSON.stringify({custom:customFolders,hidden:[...hiddenFolders]}));}
+    catch{hint.textContent='目录已更新，但此窗口无法保存列表设置。';}
+  }
 
   const projectId = () => new URL(location.href).searchParams.get('project') || '';
   if(previousState?.project===projectId())selected=previousState.selected || null;
   const defaultFolder = () => {
     const project = navigation.projects.find(item => item.id === projectId());
-    const folder = project?.folders[0];
+    const folder = project?.folders.find(item=>!hiddenFolders.has(item.path));
     return folder ? {path: folder.path, name: project.name + ' / ' + folder.name} :
       navigation.home ? {path: navigation.home, name: '主目录'} : null;
   };
@@ -100,65 +132,55 @@
     return separator === '\\' ? rooted.replaceAll('/', '\\') : rooted;
   };
 
-  const positionKey = 'ag-floating-files-position';
-  let savedPosition = null;
-  try { savedPosition = JSON.parse(localStorage.getItem(positionKey)); } catch (_) {}
-  let position = {x: Number(savedPosition?.x) || innerWidth - 64, y: Number(savedPosition?.y) || 94};
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   function place() {
-    position.x = clamp(position.x, 12, Math.max(12, innerWidth - 56));
-    position.y = clamp(position.y, 12, Math.max(12, innerHeight - 56));
-    metrics.layoutFrames++;
-    host.style.left = '0'; host.style.top = '0';
-    host.style.transform = `translate3d(${position.x}px,${position.y}px,0)`;
-    if (drawer.hidden) return;
-    const width = Math.min(360, innerWidth - 24);
-    const height = Math.min(620, innerHeight - 24);
-    drawer.style.left = `${clamp(position.x + 44 - width, 12, Math.max(12, innerWidth - width - 12)) - position.x}px`;
-    drawer.style.top = `${clamp(position.y + 50, 12, Math.max(12, innerHeight - height - 12)) - position.y}px`;
+    if (drawer.hidden || host.hidden || !host.isConnected) return;
+    const anchor = toggle.getBoundingClientRect();
+    const width = Math.min(350, innerWidth - 16);
+    const above = Math.max(0, anchor.top - 13);
+    const below = Math.max(0, innerHeight - host.getBoundingClientRect().bottom - 13);
+    const overlay = Math.max(above, below) < 210;
+    const useBelow = above < 210 && below > above;
+    const height = Math.max(0, Math.min(410, overlay ? innerHeight - 16 : useBelow ? below : above));
+    drawer.style.height = height + 'px';
+    drawer.style.left = clamp(anchor.left, 8, innerWidth - width - 8) + 'px';
+    drawer.style.top = (overlay ? 8 : useBelow ? host.getBoundingClientRect().bottom + 5 : anchor.top - height - 5) + 'px';
+    if(!menu.hidden){
+      const bottom=Math.min(innerHeight-8,drawer.getBoundingClientRect().bottom-8);
+      menu.style.maxHeight=Math.max(0,Math.min(240,bottom-menu.parentElement.getBoundingClientRect().bottom))+'px';
+    }
   }
   const schedulePlace = () => { if (positionFrame === null) positionFrame = requestAnimationFrame(() => { positionFrame=null;if(!disposed)place(); }); };
-  let dragging = null;
-  let suppressClick = false;
-  toggle.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    dragging = {id: event.pointerId, x: event.clientX, y: event.clientY, left: position.x, top: position.y, moved: false};
-  });
-  const onPointerMove = event => {
-    if (!dragging || event.pointerId !== dragging.id) return;
-    const dx = event.clientX - dragging.x, dy = event.clientY - dragging.y;
-    if (Math.hypot(dx, dy) > 4) dragging.moved = true;
-    if (!dragging.moved) return;
-    position = {x: dragging.left + dx, y: dragging.top + dy};
-    schedulePlace();
-  };
-  const onPointerUp = event => {
-    if (!dragging || event.pointerId !== dragging.id) return;
-    suppressClick = dragging.moved;
-    if (suppressClick) setTimeout(() => { suppressClick = false; }, 0);
-    if (dragging.moved) { place(); try { localStorage.setItem(positionKey, JSON.stringify(position)); } catch (_) {} }
-    dragging = null;
-  };
-  addEventListener('pointermove', onPointerMove, true);
-  addEventListener('pointerup', onPointerUp, true);
-  addEventListener('pointercancel', onPointerUp, true);
-  toggle.onclick = () => {
-    if (suppressClick) { suppressClick = false; return; }
-    drawer.hidden = !drawer.hidden;
+  function setMenuOpen(open){
+    menu.hidden=!open;
+    locationButton.setAttribute('aria-expanded',String(open));
+    if(open)place();
+  }
+  function setOpen(open, focus = false) {
+    open=!!open&&host.isConnected&&!host.hidden;
+    drawer.hidden = !open;
+    if(drawer.hasAttribute('popover')&&drawer.isConnected){
+      const shown=drawer.matches(':popover-open');
+      if(open&&!shown)drawer.showPopover();
+      else if(!open&&shown)drawer.hidePopover();
+    }
     toggle.setAttribute('aria-expanded', String(!drawer.hidden));
     toggle.setAttribute('aria-label', drawer.hidden ? '打开文件树' : '收起文件树');
     place();
     if (!drawer.hidden) void activate();
-    else { clearTimeout(searchTimer); menu.hidden=true; }
-  };
-  host.querySelector('.ag-floating-files-close').onclick = () => {
-    drawer.hidden = true;
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.setAttribute('aria-label', '打开文件树');
-    toggle.focus();
-  };
+    else { clearTimeout(searchTimer); setMenuOpen(false); }
+    if (focus) (open ? searchInput : toggle).focus({preventScroll:true});
+  }
+  toggle.onclick = () => setOpen(drawer.hidden, true);
+  host.querySelector('.ag-floating-files-close').onclick = () => setOpen(false, true);
+  const onKeyDown = event => {if (!drawer.hidden && event.key === 'Escape') {event.preventDefault();event.stopPropagation();setOpen(false,true);}};
+  const onOutsidePointer = event => {if (!drawer.hidden && !event.composedPath().includes(host)) setOpen(false);};
+  document.addEventListener('keydown', onKeyDown, true);
+  document.addEventListener('pointerdown', onOutsidePointer, true);
   addEventListener('resize', schedulePlace);
+  addEventListener('scroll', schedulePlace, true);
+  const resize = new ResizeObserver(schedulePlace);
+  resize.observe(host);
 
   const iconFor = (name, directory, expanded = false) => {
     if (directory) return `/symbols-icons/icons/folders/${expanded ? 'folder-open' : 'folder'}.svg`;
@@ -188,7 +210,6 @@
     if (expandable) button.setAttribute('aria-expanded', 'false');
     button.onclick = onClick;
     parent.appendChild(button);
-    metrics.renderedRows++;
     return button;
   }
 
@@ -222,7 +243,6 @@
   async function readDirectory(dir) {
     const cached=directoryCache.get(dir);
     if(cached && (cached.pending || Date.now()-cached.created<1500))return cached.promise;
-    metrics.directoryRequests++;
     const entry={created:Date.now(),pending:true,promise:null};
     entry.promise=api.readDirEntries(dir).then(value=>{entry.pending=false;entry.created=Date.now();return value;}).catch(error=>{if(directoryCache.get(dir)===entry)directoryCache.delete(dir);throw error;});
     directoryCache.delete(dir);directoryCache.set(dir,entry);
@@ -241,7 +261,7 @@
     };
     append();
   }
-  async function children(container, dir, depth, token) {
+  async function children(container, dir, token) {
     if(drawer.hidden){needsRender=true;return;}
     const loading=document.createElement('div');loading.className='ag-nav-status';loading.textContent='正在读取目录…';container.appendChild(loading);
     let entries;
@@ -262,7 +282,7 @@
         item.setAttribute('aria-expanded', 'true');
         item.querySelector('.ag-nav-chevron').textContent = '▾';
         item.querySelector('img').src = iconFor(entry.name, true, true);
-        void children(child, entry.path, depth + 1, token);
+        void children(child, entry.path, token);
       }, entry.isDirectory, entry.isDirectory);
       enablePathDrag(item, entry.path);
       if (entry.isDirectory) item.ondblclick = event => { event.preventDefault(); event.stopPropagation(); select(entry.path, entry.name); };
@@ -276,42 +296,62 @@
   }
 
   function select(dir, name) {
+    clearTimeout(searchTimer);
     if (!dir) {
       const fallback = defaultFolder();
       if (fallback) { dir = fallback.path; name = fallback.name; }
     }
     selected = dir ? {path: dir, name: name || folderName(dir)} : null;
     searchInput.value = '';
-    menu.hidden = true;
+    setMenuOpen(false);
     const token = ++generation;
     tree.replaceChildren();
     syncVisibility();
     needsRender=drawer.hidden;
     if (selected && !drawer.hidden) {
       enablePathDrag(row(tree, selected.name, selected.path, () => {}, true), selected.path);
-      void children(tree, selected.path, 0, token);
+      void children(tree, selected.path, token);
     }
   }
 
   function rebuildMenu() {
     menu.replaceChildren();
-    const option = (name, subtitle, onClick) => {
+    const option = (name, subtitle, onClick, removablePath='') => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = name;
+      button.title = subtitle || name;
       if (subtitle) { const small = document.createElement('small'); small.textContent = subtitle; button.appendChild(small); }
       button.onclick = onClick;
-      menu.appendChild(button);
+      if(!removablePath){menu.appendChild(button);return;}
+      const item=document.createElement('div');item.className='ag-nav-option';item.append(button);
+      const remove=document.createElement('button');remove.type='button';remove.className='ag-nav-remove';remove.title=`从列表移除 ${name}（保留磁盘文件）`;remove.setAttribute('aria-label',remove.title);
+      remove.innerHTML='<svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m5 5 10 10M15 5 5 15"/></svg>';
+      remove.onclick=()=>{
+        customFolders=customFolders.filter(path=>path!==removablePath);
+        if(navigation.projects.some(project=>project.folders.some(folder=>folder.path===removablePath)))hiddenFolders.add(removablePath);
+        else hiddenFolders.delete(removablePath);
+        saveFolders();
+        if(selected?.path===removablePath)select(null);
+        rebuildMenu();setMenuOpen(true);
+        menu.querySelector('button')?.focus({preventScroll:true});
+      };
+      item.append(remove);menu.append(item);
     };
     option('当前项目目录', '浏览当前页面所选项目', () => select(null));
     option('主目录', navigation.home, () => select(navigation.home, '主目录'));
     const root = navigation.filesystemRoot || '/';
     option('文件系统根目录', root, () => select(root, root));
+    const seen=new Set();
     for (const project of navigation.projects) {
       for (const folder of project.folders) {
-        option(`${project.name} / ${folder.name}`, folder.path, () => select(folder.path, `${project.name} / ${folder.name}`));
+        if(hiddenFolders.has(folder.path)||seen.has(folder.path))continue;
+        seen.add(folder.path);
+        option(`${project.name} / ${folder.name}`, folder.path, () => select(folder.path, `${project.name} / ${folder.name}`),folder.path);
       }
     }
+    for(const path of customFolders){if(hiddenFolders.has(path)||seen.has(path))continue;seen.add(path);option(folderName(path),path,()=>select(path,folderName(path)),path);}
+    if(hiddenFolders.size)option('恢复已移除的项目目录','重新显示原有项目，不修改磁盘文件',()=>{hiddenFolders.clear();saveFolders();rebuildMenu();setMenuOpen(true);locationButton.focus({preventScroll:true});});
   }
 
   async function search() {
@@ -328,7 +368,9 @@
     activeSearch=request;
     const result=await request.catch(()=>null);
     if(activeSearch===request)activeSearch=null;
-    if (token !== generation || drawer.hidden || disposed) {needsRender=true;return;}
+    if (token !== generation || disposed) return;
+    if (drawer.hidden) {needsRender=true;return;}
+    needsRender=false;
     if (!result) { tree.textContent = '搜索失败'; return; }
     if (!result.items.length) { tree.textContent = '未找到匹配文件'; return; }
     appendPaged(tree,result.items,(parent,item)=>{
@@ -339,19 +381,56 @@
     if (result.truncated) row(tree, '结果已截断，请输入更具体的名称', '', () => {});
   }
 
-  locationButton.onclick = () => { rebuildMenu(); menu.hidden = !menu.hidden; };
+  locationButton.setAttribute('aria-expanded','false');
+  locationButton.onclick = () => { rebuildMenu(); setMenuOpen(menu.hidden); };
+  addButton.onclick=async()=>{
+    if(!api.chooseNavigationFolder){hint.textContent='请重新加载 Core Fixes 插件后再添加文件夹。';return;}
+    const owner=location.pathname+location.search;
+    addButton.disabled=true;
+    try{
+      const path=await api.chooseNavigationFolder();
+      if(disposed||!path)return;
+      if(!validFolder(path))throw Error('请选择本地文件夹');
+      hiddenFolders.delete(path);
+      if(!customFolders.includes(path))customFolders=[...customFolders,path].slice(-maxSavedFolders);
+      saveFolders();rebuildMenu();
+      if(owner===location.pathname+location.search)select(path,folderName(path));
+      else hint.textContent='文件夹已添加，可在目录下拉中选择。';
+    }catch(error){if(!disposed)hint.textContent=`无法添加文件夹：${error.message}`;}
+    finally{if(!disposed)addButton.disabled=false;}
+  };
   upButton.onclick = () => { if (selected) { const path = parentPath(selected.path); select(path, folderName(path)); } };
   searchInput.oninput = () => { generation++; needsRender=true; clearTimeout(searchTimer); searchTimer = setTimeout(() => void search(), 300); };
   scopeSelect.onchange = () => { if (searchInput.value.trim()) void search(); };
 
+  function composerRoot() {
+    for (const editor of document.querySelectorAll('[id="antigravity.agentSidePanelInputBox"], [data-lexical-editor="true"], .chat-input-container')) {
+      if (editor.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+      const rect = editor.getBoundingClientRect();
+      if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight || getComputedStyle(editor).visibility === 'hidden') continue;
+      return editor.closest('[id="antigravity.agentSidePanelInputBox"], .chat-input-container, form') || editor.parentElement;
+    }
+    return null;
+  }
+
   function attach() {
     if (disposed) return;
-    metrics.attachChecks++;
     const key = projectId();
     if (routeKey !== key && navigation.home) select(null);
     routeKey = key;
-    if (!host.isConnected) document.body.appendChild(host);
+    const composer = composerRoot();
+    if (!composer?.parentElement) {
+      host.hidden = true;
+      if (!drawer.hidden) setOpen(false);
+      host.remove();
+      return;
+    }
+    host.hidden = false;
+    if (host.parentElement !== composer.parentElement || host.nextElementSibling !== composer) composer.before(host);
     if (panel.parentElement !== drawer) drawer.appendChild(panel);
+    // Removing/reparenting a composer dismisses its top-layer popover. Restore
+    // it after mounting so the open state and visible panel stay in sync.
+    if(!drawer.hidden&&drawer.hasAttribute('popover')&&!drawer.matches(':popover-open'))drawer.showPopover();
     if (!selected && navigation.home) select(null);
     if (drawer.hidden) return;
     const nextHint = document.querySelector('[data-lexical-editor="true"]') ? '拖动文件或目录到当前对话输入框' : '浏览文件；进入对话后可拖入输入框';
@@ -360,41 +439,43 @@
 
   async function activate() {
     attach();
+    if(disposed||drawer.hidden||host.hidden)return;
     if(!navigationPromise)navigationPromise=api.listNavigationRoots().then(value=>{navigation=value;rebuildMenu();}).catch(error=>{navigationPromise=null;hint.textContent='项目列表加载失败，请重试打开。';throw error;});
     try{await navigationPromise;}catch{return;}
     if(disposed||drawer.hidden)return;
     if(needsRender||!selected){needsRender=false;if(searchInput.value.trim())void search();else select(selected?.path,selected?.name);}
   }
 
-  // Only repair removal of our root. Chat streaming and our own rows do not
-  // trigger a document-wide attachment scan.
+  // Only repair a removed/hidden composer mount. The subtree observation also
+  // handles SPA navigation to the first conversation, without rescanning on
+  // chat streaming or on our own directory rows.
   const observer = new MutationObserver(() => {
-    if(host.isConnected || attachTimer!==null)return;
+    if((host.isConnected && !host.closest('[hidden], [inert], [aria-hidden="true"]')) || attachTimer!==null)return;
     attachTimer=setTimeout(()=>{attachTimer=null;attach();schedulePlace();},100);
   });
-  observer.observe(document.body,{childList:true});
-  const onRoute=()=>{if(document.hidden)return;const key=projectId();if(routeKey!==key){routeKey=key;selected=null;needsRender=true;if(!drawer.hidden)void activate();}};
+  observer.observe(document.body,{childList:true,subtree:true});
+  const onRoute=()=>{if(document.hidden)return;const composer=composerRoot();if(routeKey!==projectId()||!composer||host.nextElementSibling!==composer||host.hidden)attach();if(!drawer.hidden)schedulePlace();};
   const poller=setInterval(onRoute,2000);
   addEventListener('popstate',onRoute);
   attach();place();
-  if(previousOpen){drawer.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.setAttribute('aria-label','收起文件树');place();void activate();}
+  if(previousOpen && !host.hidden)setOpen(true);
   window.__agCrossProjectTreeCleanup = () => {
     window.__agcfTreeState={open:!drawer.hidden,project:projectId(),selected,lastOpenedPdf};
     disposed = true;
     observer.disconnect();
+    resize.disconnect();
     clearInterval(poller);
     clearTimeout(attachTimer);
     clearTimeout(searchTimer);
     if(positionFrame!==null)cancelAnimationFrame(positionFrame);
     directoryCache.clear();
-    delete window.__agcfTreeMetrics;
     panel.remove();
     host.remove();
     style.remove();
     removeEventListener('resize', schedulePlace);
+    removeEventListener('scroll', schedulePlace, true);
     removeEventListener('popstate',onRoute);
-    removeEventListener('pointermove', onPointerMove, true);
-    removeEventListener('pointerup', onPointerUp, true);
-    removeEventListener('pointercancel', onPointerUp, true);
+    document.removeEventListener('keydown', onKeyDown, true);
+    document.removeEventListener('pointerdown', onOutsidePointer, true);
   };
 })();

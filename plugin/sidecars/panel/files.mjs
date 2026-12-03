@@ -1,5 +1,6 @@
 import { open, readdir, realpath, stat } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { basename, extname, isAbsolute, join, normalize, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import navigation from '../../runtime/navigation.cjs';
@@ -9,6 +10,25 @@ import { gitRead } from './git-reader.mjs';
 const maxBytes = 25 * 1024 * 1024;
 const previewTypes = new Set(['.docx', '.pptx', '.xlsx', '.xls', '.csv', '.tsv', '.pdf', '.xlsm', '.ods']);
 const { listNavigationRoots, searchNavigationFiles } = navigation;
+const run=promisify(execFile);
+let folderPicker=null;
+
+export async function chooseNavigationFolder({platform=process.platform,execute=run}={}) {
+  let result;
+  const options={timeout:110000,maxBuffer:65536,windowsHide:true};
+  if(platform==='darwin'){
+    result=await execute('/usr/bin/osascript',['-e','try','-e','return POSIX path of (choose folder with prompt "Core Fixes · 添加文件夹")','-e','on error number -128','-e','return ""','-e','end try'],options);
+  }else if(platform==='win32'){
+    const script=['Add-Type -AssemblyName System.Windows.Forms','[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)','$d=New-Object System.Windows.Forms.FolderBrowserDialog','$d.Description="Core Fixes - Add folder"','try { if($d.ShowDialog() -eq [Windows.Forms.DialogResult]::OK) { [Console]::Write($d.SelectedPath) } } finally { $d.Dispose() }'].join('; ');
+    result=await execute('powershell.exe',['-NoProfile','-STA','-Command',script],options);
+  }else throw Error('当前系统不支持文件夹选择器');
+  const value=result.stdout.replace(/[\r\n]+$/,'');
+  if(!value)return null;
+  const requested=localPath(value);
+  const path=requested&&localPath(await realpath(requested));
+  if(!path||!(await stat(path)).isDirectory())throw Error('请选择本地文件夹');
+  return path;
+}
 
 function localPath(value) {
   if (typeof value !== 'string' || value.length > 8192 || value.includes('\0')) return null;
@@ -55,6 +75,10 @@ async function readPreview(value, text = false) {
 const operations = {
   inspectFile,
   gitRead,
+  chooseNavigationFolder: () => {
+    if(!folderPicker)folderPicker=chooseNavigationFolder().finally(()=>{folderPicker=null;});
+    return folderPicker;
+  },
   listNavigationRoots: () => {
     const roots = listNavigationRoots();
     return { ...roots, filesystemRoot: parse(roots.home).root };

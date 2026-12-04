@@ -142,21 +142,22 @@ PDF 标签收到目录时会显示明确的 **选择 PDF 文件** 页面，仅�
 
 ### Mac / Windows 代理启动（2026-12-04）
 
-仓库的 `Mac 启动增强.command`、`Windows 启动增强.bat` 统一执行 `restart --client-proxy`。桌面的“启动Antigravity增强.command”是指向仓库 Mac 入口的软链接，单独的节点筛选脚本保持独立，不参与启动。没有客户端副本或桌面脚本副本。
+仓库的 `Mac 启动增强.command`、`Windows 启动增强.bat` 统一执行 `restart --client-proxy --auto-clash`。桌面的“启动Antigravity增强.command”是指向仓库 Mac 入口的软链接，单独的节点筛选脚本保持独立，不参与启动。没有客户端副本或桌面脚本副本。
 
 日常只开启并连接一个代理客户端即可：
 
 1. 只开 Veee：识别 Veee 当前进程拥有的代理监听，使用实际端口。
 2. 只开 Clash：识别 Clash/Mihomo 内核拥有的代理监听，使用实际端口。
 3. 两者都开且有代理监听：优先 Veee。
-4. 选中的客户端连接失败：提示处理并停止，保留已有反重力进程；不会自动尝试另一个客户端。
-5. 代理能连通但原生模型出现 `HTTP 400 / User location is not supported`：由用户完全退出当前代理、连接另一个，再运行同一增强入口。没有后台切换、地区失败回退或自动节点选择。
+4. Veee 连接检查失败：尝试准备并验证 Clash，通过后再启动反重力；Clash 也失败时停止并保留已有应用。
+5. Veee 启动后原生模型返回 `HTTP 400 / User location is not supported`：监听仅识别本次启动后的新错误，自动准备 Clash、正常重启反重力并改用 Clash，最多一次。
+6. 已在使用 Clash 时不再自动改回 Veee；失败请求不会自动重发，切换后请在原生界面重试。
 
 Mac 通过进程与 lsof 查询监听归属；Windows 通过进程与 Get-NetTCPConnection 查询归属。只探测这两个客户端实际拥有的本机监听，优先 HTTP CONNECT，其次 SOCKS5；不使用固定端口、不扫描预设端口。启动前先验证代理协议和隧道，再经选定代理依次对 oauth2.googleapis.com、www.googleapis.com、daily-cloudcode-pa.googleapis.com 做 HTTPS HEAD 检查；保留 TLS 证书验证，失败间隔 300ms 重试一次。三项均通过后才正常退出旧进程、将同一地址传给新进程并启动反重力。检查失败保留已有应用。此连通检查不代表账号或模型生成资格。
 
-三个代理变量统一使用同一个选定入口，与用户提供的 Windows 启动示例一致。HTTP 代理可通过 CONNECT 承载 HTTPS；SOCKS-only 时三项统一使用 SOCKS5。遗留代理变量先清除，本机 localhost、127.0.0.1、::1 绕过代理。启动器不修改系统代理、launchctl、客户端节点、供应商网关、账号或官方程序文件，也不启动已经关闭的 Veee/Clash。
+三个代理变量统一使用同一个选定入口，与用户提供的 Windows 启动示例一致。HTTP 代理可通过 CONNECT 承载 HTTPS；SOCKS-only 时三项统一使用 SOCKS5。遗留代理变量先清除，本机 localhost、127.0.0.1、::1 绕过代理。启动器不修改系统代理、launchctl、客户端节点、供应商网关、账号或官方程序文件，不会自动启动 Veee；自动回退需要时可打开已经安装的 Clash Verge。
 
-增强入口会正常退出并重启反重力，让新环境进入主进程和原生 language_server。Windows 会请求关闭目标官方程序的主窗口，保存提示未处理或进程未退出时停止，不强制结束。切换代理之后要再次运行增强入口，已经运行的进程不会自动改变代理环境。
+增强入口会正常退出并重启反重力，让新环境进入主进程和原生 language_server。自动回退使用独立小进程增量读取本次启动的新日志；它在应用退出、用户再次手动启动或完成一次回退后结束，不注册开机服务。Clash 未运行时尝试打开已安装的 Clash Verge；节点、登录和系统代理开关仍由代理客户端自身管理。Windows 会请求关闭目标官方程序的主窗口，保存提示未处理或进程未退出时停止，不强制结束。切换代理之后要再次运行增强入口，已经运行的进程不会自动改变代理环境。
 
 只查询选择结果：
 
@@ -166,6 +167,9 @@ python3 scripts/manage_panel.py check-proxy --client-proxy
 
 Windows 使用 `py -3` 替代 `python3`。需要明确沿用系统代理而非客户端优先策略时，可使用 `restart --system-proxy`，该模式读取 macOS 系统代理或 Windows 当前用户 Internet Settings；单地址、分协议地址和 SOCKS 均会统一为一个选定入口。PAC 不在本启动器中求值。不带代理参数的普通管理命令不注入代理。
 
-本次同账号、同模型的 Mac 原生测试：Clash 返回 OK；Veee 即使统一三项变量仍返回 Google 地区 HTTP 400。两条路径的差异不能通过端口探测判定，用户手动切换。
+本次同账号、同模型的 Mac 原生测试：Clash 返回 OK；Veee 即使统一三项变量仍返回 Google 地区 HTTP 400。两条路径的差异不能通过端口探测判定。增强入口现已启用原生模型地区错误后的单次自动回退。
 
 验证详情和 Windows 实机限制见 [双平台代理启动验证](docs/validation/20261204-client-proxy-launch.md)。
+
+
+关闭自动回退、保持手动选择模式时，使用 `python3 scripts/manage_panel.py restart --client-proxy`（不带 `--auto-clash`）。回退状态与日志保存在本仓库 `.local/proxy-fallback.json` 和 `.local/proxy-fallback.log`，不提交 Git；其中只记录会话标记、进程、代理和状态，不保存请求正文或凭据。自动重启会请求正常退出，保存提示未处理时停止，不强制结束进程。

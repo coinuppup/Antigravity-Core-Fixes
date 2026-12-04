@@ -1,4 +1,5 @@
 import importlib.util
+from contextlib import nullcontext
 import sys
 from pathlib import Path
 import tempfile
@@ -9,6 +10,18 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 spec=importlib.util.spec_from_file_location('panel',Path(__file__).resolve().parents[1]/'scripts/manage_panel.py')
 panel=importlib.util.module_from_spec(spec);spec.loader.exec_module(panel)
 class LaunchTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        for key, value in [('STATE', root / 'session.json'), ('LOCK', root / 'launch.lock'), ('WORKER_LOG', root / 'worker.log')]:
+            patcher = patch.object(panel.proxy_fallback, key, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(panel.proxy_fallback, 'launcher_lock', side_effect=lambda: nullcontext())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_mac_uses_original_bundle_without_inspector(self):
         with patch.object(panel.Path,'is_file',return_value=True):
             command=panel.launch_command('darwin')
@@ -98,7 +111,7 @@ class LaunchTests(unittest.TestCase):
     def test_windows_batch_launcher_and_legacy_mac_entry_enable_system_proxy(self):
         root = Path(__file__).resolve().parents[1]
         batch = (root / 'Windows 启动增强.bat').read_text()
-        self.assertEqual(batch.count('restart --client-proxy'), 2)
+        self.assertEqual(batch.count('restart --client-proxy --auto-clash'), 2)
         self.assertIn('restart', (root / 'scripts/launch_mac.py').read_text())
         self.assertIn('--client-proxy', (root / 'scripts/launch_mac.py').read_text())
 
@@ -143,6 +156,65 @@ class LaunchTests(unittest.TestCase):
             panel.restart(client_proxy=True)
         selected.assert_called_once()
         self.assertEqual(events, ['checked', 'quit', 'start'])
+
+    def test_auto_connection_failure_prepares_clash_before_quit(self):
+        from proxy_clients import Selection
+        events = []
+        def selected(**kwargs):
+            events.append(kwargs.get('clients', ('Veee', 'Clash')))
+            if kwargs.get('clients') == ('Clash',):
+                return Selection('Clash', 'http://127.0.0.1:7989')
+            raise ValueError('Veee unavailable')
+        with patch.object(panel, 'select_client_proxy', side_effect=selected), patch.object(panel, 'ensure_clash_running') as ensure:
+            result = panel._choose_proxy(client_proxy=True, auto_clash=True)
+        ensure.assert_called_once()
+        self.assertEqual(events, [('Veee', 'Clash'), ('Clash',)])
+        self.assertEqual(result.client, 'Clash')
+
+    def test_automatic_restart_arms_only_veee_with_snapshot_before_launch(self):
+        from proxy_clients import Selection
+        events = []
+        with patch.object(panel.sys, 'platform', 'win32'), \
+             patch.object(panel, 'launch_command', return_value=[r'C:\Apps\Antigravity.exe']), \
+             patch.object(panel, 'select_client_proxy', return_value=Selection('Veee', 'http://127.0.0.1:24123')), \
+             patch.object(panel, '_quit_windows', side_effect=lambda *args: events.append('quit')), \
+             patch.object(panel.proxy_fallback, 'snapshot_logs', side_effect=lambda: events.append('snapshot') or {'log': {}}), \
+             patch.object(panel, 'launch', side_effect=lambda **kwargs: events.append('launch')), \
+             patch.object(panel.proxy_fallback, 'start_monitor', side_effect=lambda *args: events.append('monitor')):
+            panel.restart(client_proxy=True, auto_clash=True)
+        self.assertEqual(events, ['quit', 'snapshot', 'launch', 'monitor'])
+
+    def test_old_fallback_token_never_quits_a_new_session(self):
+        from proxy_clients import Selection
+        panel.proxy_fallback.atomic_json(panel.proxy_fallback.STATE, {'token': 'new'})
+        with patch.object(panel, 'launch_command', return_value=['/usr/bin/open', '-a', '/Applications/Antigravity.app']), \
+             patch.object(panel.subprocess, 'run') as run, \
+             patch.object(panel, 'launch') as launch:
+            with self.assertRaises(ValueError):
+                panel.restart(client_proxy=True, _prepared_selection=Selection('Clash', 'http://127.0.0.1:7989'), _fallback_token='old')
+        run.assert_not_called()
+        launch.assert_not_called()
+
+    def test_fallback_confirms_new_pid_and_records_clash_without_rearming(self):
+        from proxy_clients import Selection
+        panel.proxy_fallback.atomic_json(panel.proxy_fallback.STATE, {'token': 'current', 'pid': 123, 'executable': '/official/Antigravity', 'fallbackAttempted': True})
+        with patch.object(panel, 'ensure_clash_running') as ensure, \
+             patch.object(panel, 'select_client_proxy', return_value=Selection('Clash', 'http://127.0.0.1:7989')) as select, \
+             patch.object(panel, 'restart') as restart, \
+             patch.object(panel.proxy_fallback, 'application_pid', return_value=456):
+            panel.fallback_to_clash('current', 123)
+        ensure.assert_called_once()
+        select.assert_called_once_with(clients=('Clash',))
+        self.assertEqual(restart.call_args.kwargs['_fallback_token'], 'current')
+        self.assertNotIn('auto_clash', restart.call_args.kwargs)
+        state = panel.proxy_fallback.read_state()
+        self.assertEqual((state['phase'], state['selectedClient'], state['pid'], state['previousPid']), ('switched', 'Clash', 456, 123))
+
+    def test_unavailable_clash_does_not_quit_the_original_app(self):
+        with patch.object(panel, 'ensure_clash_running', side_effect=ValueError('Clash unavailable')), patch.object(panel, 'restart') as restart:
+            with self.assertRaises(ValueError):
+                panel.fallback_to_clash('current', 123)
+        restart.assert_not_called()
 
     def test_install_writes_only_under_the_user_configuration_root(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from proxy_clients import Listener, client_name, discover_listeners, parse_macos_listeners, probe_endpoint, select_client_proxy, check_google_endpoints, Selection, GOOGLE_ENDPOINTS
+from proxy_clients import Listener, client_name, discover_listeners, parse_macos_listeners, probe_endpoint, select_client_proxy, check_google_endpoints, Selection, GOOGLE_ENDPOINTS, ensure_clash_running
 
 
 class ClientChoiceTests(unittest.TestCase):
@@ -59,6 +59,23 @@ class ClientChoiceTests(unittest.TestCase):
         selected = select_client_proxy([Listener('Veee', '127.0.0.1', 24123)], lambda *args: True, health)
         self.assertEqual(selected.url, 'socks5h://127.0.0.1:24123')
         self.assertEqual(calls, ['http://127.0.0.1:24123', 'socks5h://127.0.0.1:24123'])
+
+    def test_explicit_clash_selection_never_probes_veee(self):
+        calls = []
+        selected = select_client_proxy([Listener('Veee', '127.0.0.1', 24123), Listener('Clash', '127.0.0.1', 7989)], lambda item, scheme: calls.append(item.client) or True, clients=('Clash',))
+        self.assertEqual(selected.client, 'Clash')
+        self.assertEqual(calls, ['Clash'])
+
+    def test_running_clash_does_not_launch_another_instance(self):
+        with patch('proxy_clients.discover_listeners', return_value=[Listener('Clash', '127.0.0.1', 7989)]), patch('proxy_clients.subprocess.run') as run:
+            ensure_clash_running()
+        run.assert_not_called()
+
+    def test_installed_clash_can_start_without_changing_system_settings(self):
+        with patch('proxy_clients.sys.platform', 'darwin'), patch('proxy_clients.discover_listeners', side_effect=[[], [], [Listener('Clash', '127.0.0.1', 7989)]]), patch('pathlib.Path.is_dir', return_value=True), patch('proxy_clients.time.sleep'), patch('proxy_clients.subprocess.run') as run:
+            ensure_clash_running()
+        self.assertEqual(run.call_args.args[0], ['/usr/bin/open', '-g', '-a', '/Applications/Clash Verge.app'])
+
 
 
 class HttpsPreflightTests(unittest.TestCase):

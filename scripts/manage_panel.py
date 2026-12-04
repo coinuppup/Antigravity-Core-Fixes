@@ -10,7 +10,8 @@ import sys
 import time
 from launch_environment import launch_environment, system_proxy_environment, mac_proxy_command
 from runtime_policy import runtime_audit, harden_dashboard
-from proxy_clients import select_client_proxy
+from proxy_clients import Selection, select_client_proxy, ensure_clash_running
+import proxy_fallback
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
@@ -209,21 +210,48 @@ while ((Current-App).Count -gt 0) {
     subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-Command', script], env=env, check=True, timeout=40)
 
 
-def _selected_proxy(system_proxy=False, client_proxy=False):
+def _choose_proxy(system_proxy=False, client_proxy=False, auto_clash=False):
     if client_proxy:
-        selected = select_client_proxy()
-        print('本次选择 ' + selected.client + '：' + selected.url)
-        print('如出现 HTTP 400 地区限制，请手动退出当前代理、开启另一个客户端，再运行本入口；不会自动切换。')
-        return selected.environment()
-    return system_proxy_environment() if system_proxy else None
+        try:
+            selected = select_client_proxy()
+        except ValueError:
+            if not auto_clash:
+                raise
+            print('首选代理连接检查失败，正在准备 Clash。', flush=True)
+            ensure_clash_running()
+            selected = select_client_proxy(clients=('Clash',))
+        print('本次选择 ' + selected.client + '：' + selected.url, flush=True)
+        if auto_clash and selected.client == 'Veee':
+            print('模型返回地区 HTTP 400 时，将正常重启并自动切到 Clash 一次；不会重发请求。', flush=True)
+        elif not auto_clash:
+            print('如出现 HTTP 400 地区限制，请手动退出当前代理、开启另一个客户端，再运行本入口。', flush=True)
+        return selected
+    proxy = system_proxy_environment() if system_proxy else None
+    return Selection('系统代理', proxy['HTTPS_PROXY']) if proxy else None
 
 
-def restart(system_proxy=False, client_proxy=False):
-    # Resolve application and validate the network before requesting normal quit.
+def _selected_proxy(system_proxy=False, client_proxy=False):
+    selected = _choose_proxy(system_proxy, client_proxy)
+    return selected.environment() if selected else None
+
+
+def restart(system_proxy=False, client_proxy=False, auto_clash=False, _prepared_selection=None, _fallback_token=None):
+    with proxy_fallback.launcher_lock():
+        return _restart_locked(system_proxy, client_proxy, auto_clash, _prepared_selection, _fallback_token)
+
+
+def _restart_locked(system_proxy=False, client_proxy=False, auto_clash=False, _prepared_selection=None, _fallback_token=None):
     command = launch_command()
-    proxy = _selected_proxy(system_proxy, client_proxy)
+    selected = _prepared_selection or _choose_proxy(system_proxy, client_proxy, auto_clash)
+    if _fallback_token:
+        current = proxy_fallback.read_state()
+        if current.get('token') != _fallback_token or not proxy_fallback.pid_alive(current.get('pid', 0)):
+            raise ValueError('旧启动会话已经结束，已取消自动重启。')
+    else:
+        proxy_fallback.supersede_session()
     if sys.platform == 'win32':
         _quit_windows(command[0])
+        executable = command[0]
     elif sys.platform == 'darwin':
         executable = str(Path(command[2]) / 'Contents/MacOS/Antigravity')
         def running():
@@ -239,7 +267,31 @@ def restart(system_proxy=False, client_proxy=False):
                 time.sleep(0.5)
     else:
         raise ValueError('Automatic restart supports macOS and Windows only.')
-    launch(system_proxy=system_proxy, client_proxy=client_proxy, _prepared_proxy=proxy)
+    logs = proxy_fallback.snapshot_logs() if auto_clash and selected and selected.client == 'Veee' else None
+    launch(system_proxy=system_proxy, client_proxy=client_proxy, _prepared_proxy=selected.environment() if selected else {})
+    if logs is not None:
+        proxy_fallback.start_monitor(executable, logs)
+
+
+def fallback_to_clash(token, pid):
+    ensure_clash_running()
+    selected = select_client_proxy(clients=('Clash',))
+    restart(client_proxy=True, _prepared_selection=selected, _fallback_token=token)
+    deadline = time.monotonic() + 15
+    new_pid = None
+    while time.monotonic() < deadline and proxy_fallback.read_state().get('token') == token:
+        new_pid = proxy_fallback.application_pid(proxy_fallback.read_state()['executable'])
+        if new_pid and new_pid != pid:
+            break
+        time.sleep(0.5)
+    if not new_pid or new_pid == pid:
+        raise ValueError('未确认反重力的新进程，请检查应用启动状态；不会继续自动重启。')
+    with proxy_fallback.launcher_lock():
+        state = proxy_fallback.read_state()
+        if state.get('token') == token:
+            state.update(phase='switched', selectedClient='Clash', proxy=selected.url, fallbackAttempted=True, previousPid=pid, pid=new_pid)
+            proxy_fallback.atomic_json(proxy_fallback.STATE, state)
+    print('已自动切换到 Clash，请重试失败的请求。', flush=True)
 
 
 def launch(bridge=True, system_proxy=False, client_proxy=False, _prepared_proxy=None):
@@ -270,10 +322,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native', 'restart', 'check-proxy'))
     network = parser.add_mutually_exclusive_group()
-    network.add_argument('--client-proxy', action='store_true', help='识别已开启的 Veee/Clash 代理；两者同时开启时优先 Veee，失败不自动切换')
+    network.add_argument('--client-proxy', action='store_true', help='识别 Veee/Clash 代理并优先 Veee；配合 --auto-clash 启用单次回退')
     network.add_argument('--system-proxy', action='store_true', help='为本次 macOS/Windows 启动沿用当前系统 HTTP/HTTPS/SOCKS 代理；不改系统和账号配置')
+    parser.add_argument('--auto-clash', action='store_true', help='Veee 连接失败或本次模型出现地区错误时，最多自动切到 Clash 一次')
     arguments = parser.parse_args()
     action = arguments.action
+    if arguments.auto_clash and (action != 'restart' or not arguments.client_proxy):
+        parser.error('--auto-clash 需要 restart --client-proxy。')
     if (arguments.system_proxy or arguments.client_proxy) and action not in ('restart', 'launch', 'launch-native', 'check-proxy'):
         parser.error('代理选项仅用于启动、重启或 check-proxy。')
     try:
@@ -288,7 +343,7 @@ def main():
             print(json.dumps(harden_dashboard(), ensure_ascii=False, indent=2))
             return 0
         if action == 'restart':
-            restart(system_proxy=arguments.system_proxy, client_proxy=arguments.client_proxy)
+            restart(system_proxy=arguments.system_proxy, client_proxy=arguments.client_proxy, auto_clash=arguments.auto_clash)
             return 0
         if action in ('launch', 'launch-native'):
             launch(bridge=action == 'launch', system_proxy=arguments.system_proxy, client_proxy=arguments.client_proxy)

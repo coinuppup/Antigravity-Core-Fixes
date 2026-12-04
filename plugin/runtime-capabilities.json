@@ -51,7 +51,10 @@
         "darwin",
         "win32"
       ],
-      "automaticClientFallback": false
+      "automaticClientFallback": "one-shot-native-location-error",
+      "fallbackClient": "Clash",
+      "fallbackIgnoresHistoricalErrors": true,
+      "fallbackReplaysRequests": false
     },
     {
       "id": "reveal-file-clipboard",

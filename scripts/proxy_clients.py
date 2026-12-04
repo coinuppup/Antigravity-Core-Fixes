@@ -183,12 +183,12 @@ def check_google_endpoints(selection):
     return True
 
 
-def select_client_proxy(listeners=None, probe=None, health=None):
+def select_client_proxy(listeners=None, probe=None, health=None, clients=('Veee', 'Clash')):
     listeners = discover_listeners() if listeners is None else listeners
     probe = probe_endpoint if probe is None else probe
     health = check_google_endpoints if health is None else health
     # Select once at startup. A failing selected client never triggers fallback.
-    for client in ('Veee', 'Clash'):
+    for client in clients:
         candidates = [item for item in listeners if item.client == client]
         if not candidates:
             continue
@@ -202,3 +202,28 @@ def select_client_proxy(listeners=None, probe=None, health=None):
                         return selected
         raise ValueError(client + ' 的代理未通过 Google HTTPS 连接检查。请检查连接，或完全退出它并开启另一个客户端后重试；未自动切换客户端，未启动反重力。')
     raise ValueError('未发现已开启的 Veee/Clash 代理监听。请开启其中一个并连接代理后重试；未猜测端口或直连。')
+
+
+def ensure_clash_running():
+    """Open an already installed Clash only when no core listener is available."""
+    if any(item.client == 'Clash' for item in discover_listeners()):
+        return
+    from pathlib import Path
+    if sys.platform == 'darwin':
+        candidates = [Path('/Applications/Clash Verge.app'), Path.home() / 'Applications/Clash Verge.app']
+        app = next((path for path in candidates if path.is_dir()), None)
+        if app is None:
+            raise ValueError('未找到已安装的 Clash Verge，请先打开 Clash 后重试。')
+        subprocess.run(['/usr/bin/open', '-g', '-a', str(app)], check=True, timeout=10)
+    else:
+        bases = [os.environ.get('LOCALAPPDATA', ''), os.environ.get('ProgramFiles', ''), os.environ.get('ProgramFiles(x86)', '')]
+        candidates = [Path(base) / folder / 'clash-verge.exe' for base in bases if base for folder in ('Programs/Clash Verge', 'Programs/ClashVerge', 'Clash Verge', 'ClashVerge')]
+        app = next((path for path in candidates if path.is_file()), None)
+        if app is None:
+            raise ValueError('未找到已安装的 Clash Verge，请先打开 Clash 后重试。')
+        subprocess.Popen([str(app)], env=launch_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(20):
+        if any(item.client == 'Clash' for item in discover_listeners()):
+            return
+        time.sleep(0.5)
+    raise ValueError('Clash 代理尚未就绪；请在 Clash 中连接节点后重试。')

@@ -33,10 +33,16 @@
 
 ```sh
 python3 scripts/manage_panel.py install
-python3 scripts/manage_panel.py launch
+python3 scripts/manage_panel.py restart --client-proxy --auto-clash
 ```
 
 Windows 将 `python3` 换为 `py -3`。
+
+## 备用节点筛选工具（macOS）
+
+需要检查 Clash 新加坡候选节点时，双击仓库中的 `Mac 筛选新加坡节点.command`。程序位于 `scripts/select_singapore_node.py`；启动入口从自身位置定位程序，不依赖个人目录。
+
+此工具会测试并切换 Clash 的候选节点，与日常增强启动入口分开。代理端口从 Clash 控制接口或当前客户端配置读取，未读取到有效端口时提示检查客户端，不猜测固定端口。筛选后使用 `Mac 启动增强.command` 启动反重力。
 
 ## 管理命令
 

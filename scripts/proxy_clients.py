@@ -8,6 +8,9 @@ import re
 import socket
 import subprocess
 import sys
+import time
+
+from launch_environment import launch_environment
 
 
 @dataclass(frozen=True)
@@ -141,9 +144,49 @@ def probe_endpoint(listener, scheme):
         return False
 
 
-def select_client_proxy(listeners=None, probe=None):
+GOOGLE_ENDPOINTS = (
+    'https://oauth2.googleapis.com/',
+    'https://www.googleapis.com/',
+    'https://daily-cloudcode-pa.googleapis.com/',
+)
+
+
+def check_google_endpoints(selection):
+    """Verify TLS and HTTP reachability before app startup, without credentials."""
+    curl = ntpath.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'curl.exe') if sys.platform == 'win32' else '/usr/bin/curl'
+    environment = launch_environment()
+    for endpoint in GOOGLE_ENDPOINTS:
+        for attempt in range(2):
+            command = [curl, '--disable', '--head', '--silent', '--show-error',
+                       '--connect-timeout', '6', '--max-time', '12',
+                       '--noproxy', 'localhost,127.0.0.1,::1',
+                       '--proxy', selection.url, '--output', os.devnull,
+                       '--write-out', '%{http_code}', endpoint]
+            try:
+                result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=15)
+                status = int(result.stdout.strip()) if result.stdout.strip().isdigit() else 0
+                healthy = result.returncode == 0 and 200 <= status < 500 and status not in (403, 407)
+                detail = 'curl=' + str(result.returncode) + ' HTTP=' + str(status)
+            except FileNotFoundError as error:
+                raise ValueError('未找到系统 curl，无法完成 HTTPS 检查；未启动反重力。') from error
+            except (OSError, subprocess.SubprocessError):
+                healthy, detail = False, '请求失败或超时'
+            print('Google HTTPS 检查 ' + endpoint.split('/')[2] + '：' + detail, flush=True)
+            if healthy:
+                break
+            if attempt == 0:
+                print('连接检查未通过，300ms 后重试一次。', flush=True)
+                time.sleep(0.3)
+        else:
+            return False
+    print('Google HTTPS 连通检查通过；此结果不等于账号或模型生成资格检查。', flush=True)
+    return True
+
+
+def select_client_proxy(listeners=None, probe=None, health=None):
     listeners = discover_listeners() if listeners is None else listeners
     probe = probe_endpoint if probe is None else probe
+    health = check_google_endpoints if health is None else health
     # Select once at startup. A failing selected client never triggers fallback.
     for client in ('Veee', 'Clash'):
         candidates = [item for item in listeners if item.client == client]
@@ -153,6 +196,9 @@ def select_client_proxy(listeners=None, probe=None):
             for item in candidates:
                 if probe(item, scheme):
                     host = '[' + item.host + ']' if ':' in item.host else item.host
-                    return Selection(client, scheme + '://' + host + ':' + str(item.port))
-        raise ValueError(client + ' 的代理无法连接 Google。请检查连接，或完全退出它并开启另一个客户端后重试；未自动切换客户端。')
+                    selected = Selection(client, scheme + '://' + host + ':' + str(item.port))
+                    print('检测代理：' + client + ' ' + selected.url, flush=True)
+                    if health(selected):
+                        return selected
+        raise ValueError(client + ' 的代理未通过 Google HTTPS 连接检查。请检查连接，或完全退出它并开启另一个客户端后重试；未自动切换客户端，未启动反重力。')
     raise ValueError('未发现已开启的 Veee/Clash 代理监听。请开启其中一个并连接代理后重试；未猜测端口或直连。')

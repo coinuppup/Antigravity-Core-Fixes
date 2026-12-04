@@ -38,3 +38,12 @@
 ## 实机范围
 
 Mac 已验证真实客户端、端口归属、官方程序启动及最小生成。Windows 的代理读取、动态监听解析、启动参数和退出失败保护通过测试替身验证；未在本会话中完成 Windows 实机验收。
+
+
+## 补充：启动前 Google HTTPS 检查
+
+对照用户补充的 Proxy.ps1，增加三个无认证 HTTPS HEAD 检查：oauth2.googleapis.com、www.googleapis.com、daily-cloudcode-pa.googleapis.com。系统 curl 经选定 HTTP/SOCKS 入口访问，忽略用户 curl 配置以保持 TLS 证书验证，不使用 insecure。连接超时 6 秒、单请求最多 12 秒；失败间隔 300ms 重试一次。
+
+与 Windows 参考脚本一致，网络可达要求 curl 成功、HTTP 200–499 且排除 403/407。例如未认证地址返回 401/404 仅说明网络可达，不等于模型生成成功。所有检查通过后才退出已有反重力，保留已验证地址供新进程使用，不会启动时重新选一次。
+
+补充后共 50 项回归通过，新增 TLS/403/407/5xx 失败、有限重试、Windows curl 路径及检测→退出→启动顺序验证。Mac 实际 Veee、Clash 两条 HTTP 入口均通过三个 Google HTTPS HEAD 检查；与此前 Veee 原生生成仍报地区 HTTP 400 的结果不矛盾。继续按用户要求保留手动切换客户端，不复制参考脚本中的跨客户端自动回退、账号切换或 Tools 管理部分。

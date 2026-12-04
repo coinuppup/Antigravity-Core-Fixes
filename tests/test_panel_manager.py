@@ -123,6 +123,27 @@ class LaunchTests(unittest.TestCase):
         run.assert_not_called()
         spawn.assert_not_called()
 
+    def test_restart_checks_proxy_once_before_quit_and_then_starts_with_same_environment(self):
+        from proxy_clients import Selection
+        events = []
+        def select():
+            events.append('checked')
+            return Selection('Clash', 'http://127.0.0.1:7989')
+        def close(executable):
+            events.append('quit')
+        def start(*args, **kwargs):
+            events.append('start')
+            self.assertEqual(kwargs['env']['HTTPS_PROXY'], 'http://127.0.0.1:7989')
+            self.assertEqual(kwargs['env']['ALL_PROXY'], 'http://127.0.0.1:7989')
+        with patch.object(panel.sys, 'platform', 'win32'), \
+             patch.object(panel, 'launch_command', return_value=[r'C:\Apps\Antigravity.exe']), \
+             patch.object(panel, 'select_client_proxy', side_effect=select) as selected, \
+             patch.object(panel, '_quit_windows', side_effect=close), \
+             patch.object(panel.subprocess, 'Popen', side_effect=start):
+            panel.restart(client_proxy=True)
+        selected.assert_called_once()
+        self.assertEqual(events, ['checked', 'quit', 'start'])
+
     def test_install_writes_only_under_the_user_configuration_root(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)/'.gemini/config';plugins=root/'plugins';target=plugins/panel.PLUGIN_NAME

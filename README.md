@@ -152,7 +152,7 @@ PDF 标签收到目录时会显示明确的 **选择 PDF 文件** 页面，仅�
 4. 选中的客户端连接失败：提示处理并停止，保留已有反重力进程；不会自动尝试另一个客户端。
 5. 代理能连通但原生模型出现 `HTTP 400 / User location is not supported`：由用户完全退出当前代理、连接另一个，再运行同一增强入口。没有后台切换、地区失败回退或自动节点选择。
 
-Mac 通过进程与 lsof 查询监听归属；Windows 通过进程与 Get-NetTCPConnection 查询归属。只探测这两个客户端实际拥有的本机监听，优先 HTTP CONNECT，其次 SOCKS5；不使用固定端口、不扫描预设端口。代理健康探测仅建立无认证的 Google 网络隧道，不能证明账号或模型生成资格。
+Mac 通过进程与 lsof 查询监听归属；Windows 通过进程与 Get-NetTCPConnection 查询归属。只探测这两个客户端实际拥有的本机监听，优先 HTTP CONNECT，其次 SOCKS5；不使用固定端口、不扫描预设端口。启动前先验证代理协议和隧道，再经选定代理依次对 oauth2.googleapis.com、www.googleapis.com、daily-cloudcode-pa.googleapis.com 做 HTTPS HEAD 检查；保留 TLS 证书验证，失败间隔 300ms 重试一次。三项均通过后才正常退出旧进程、将同一地址传给新进程并启动反重力。检查失败保留已有应用。此连通检查不代表账号或模型生成资格。
 
 三个代理变量统一使用同一个选定入口，与用户提供的 Windows 启动示例一致。HTTP 代理可通过 CONNECT 承载 HTTPS；SOCKS-only 时三项统一使用 SOCKS5。遗留代理变量先清除，本机 localhost、127.0.0.1、::1 绕过代理。启动器不修改系统代理、launchctl、客户端节点、供应商网关、账号或官方程序文件，也不启动已经关闭的 Veee/Clash。
 

@@ -8,10 +8,15 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from proxy_clients import Listener, client_name, discover_listeners, parse_macos_listeners, probe_endpoint, select_client_proxy
+from proxy_clients import Listener, client_name, discover_listeners, parse_macos_listeners, probe_endpoint, select_client_proxy, check_google_endpoints, Selection, GOOGLE_ENDPOINTS
 
 
 class ClientChoiceTests(unittest.TestCase):
+    def setUp(self):
+        mock = patch('proxy_clients.check_google_endpoints', return_value=True)
+        self.health = mock.start()
+        self.addCleanup(mock.stop)
+
     def test_single_client_and_dynamic_ports(self):
         for client, port in [('Veee', 24123), ('Clash', 7989), ('Clash', 39217)]:
             selected = select_client_proxy([Listener(client, '127.0.0.1', port)], lambda item, scheme: scheme == 'http')
@@ -45,6 +50,53 @@ class ClientChoiceTests(unittest.TestCase):
     def test_socks_only_listener(self):
         selected = select_client_proxy([Listener('Veee', '::1', 24123)], lambda item, scheme: scheme == 'socks5h')
         self.assertEqual(selected.url, 'socks5h://[::1]:24123')
+
+    def test_tunnel_success_does_not_select_proxy_until_https_preflight_passes(self):
+        calls = []
+        def health(selected):
+            calls.append(selected.url)
+            return selected.url.startswith('socks5h://')
+        selected = select_client_proxy([Listener('Veee', '127.0.0.1', 24123)], lambda *args: True, health)
+        self.assertEqual(selected.url, 'socks5h://127.0.0.1:24123')
+        self.assertEqual(calls, ['http://127.0.0.1:24123', 'socks5h://127.0.0.1:24123'])
+
+
+class HttpsPreflightTests(unittest.TestCase):
+    def test_tls_requests_use_selected_proxy_and_all_three_endpoints(self):
+        with patch('proxy_clients.subprocess.run', return_value=SimpleNamespace(stdout='404', returncode=0)) as run:
+            self.assertTrue(check_google_endpoints(Selection('Clash', 'http://127.0.0.1:7989')))
+        self.assertEqual(run.call_count, 3)
+        self.assertEqual([call.args[0][-1] for call in run.call_args_list], list(GOOGLE_ENDPOINTS))
+        for call in run.call_args_list:
+            argv = call.args[0]
+            self.assertEqual(argv[1], '--disable')
+            self.assertIn('--head', argv)
+            self.assertEqual(argv[argv.index('--proxy') + 1], 'http://127.0.0.1:7989')
+            self.assertNotIn('--insecure', argv)
+            self.assertNotIn('-k', argv)
+            self.assertNotIn('--location', argv)
+
+    def test_transient_failure_retries_once_before_continuing(self):
+        replies = [SimpleNamespace(stdout='000', returncode=35)] + [SimpleNamespace(stdout='401', returncode=0)] * 3
+        with patch('proxy_clients.subprocess.run', side_effect=replies) as run, patch('proxy_clients.time.sleep') as wait:
+            self.assertTrue(check_google_endpoints(Selection('Veee', 'http://127.0.0.1:24123')))
+        self.assertEqual(run.call_count, 4)
+        wait.assert_called_once_with(0.3)
+
+    def test_repeated_tls_failure_and_forbidden_status_stop_preflight(self):
+        for code, status in [(60, '000'), (0, '403'), (0, '407'), (0, '500')]:
+            with self.subTest(code=code, status=status), patch('proxy_clients.subprocess.run', return_value=SimpleNamespace(stdout=status, returncode=code)) as run, patch('proxy_clients.time.sleep'):
+                self.assertFalse(check_google_endpoints(Selection('Veee', 'http://127.0.0.1:24123')))
+                self.assertEqual(run.call_count, 2)
+
+    def test_windows_curl_uses_same_proxy_and_does_not_inherit_stale_bypass(self):
+        with patch('proxy_clients.sys.platform', 'win32'), patch.dict('proxy_clients.os.environ', {'SystemRoot': r'C:\Windows', 'NO_PROXY': '*', 'ALL_PROXY': 'http://stale:9999'}, clear=True), patch('proxy_clients.subprocess.run', return_value=SimpleNamespace(stdout='404', returncode=0)) as run:
+            self.assertTrue(check_google_endpoints(Selection('Clash', 'socks5h://127.0.0.1:7989')))
+        call = run.call_args
+        self.assertEqual(call.args[0][0], r'C:\Windows\System32\curl.exe')
+        self.assertNotIn('NO_PROXY', call.kwargs['env'])
+        self.assertNotIn('ALL_PROXY', call.kwargs['env'])
+
 
 
 class DiscoveryTests(unittest.TestCase):

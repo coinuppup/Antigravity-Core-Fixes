@@ -8,8 +8,9 @@ import shutil
 import subprocess
 import sys
 import time
-from launch_environment import launch_environment, mac_system_proxy, mac_proxy_command
+from launch_environment import launch_environment, system_proxy_environment, mac_proxy_command
 from runtime_policy import runtime_audit, harden_dashboard
+from proxy_clients import select_client_proxy
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
@@ -182,37 +183,71 @@ def launch_command(platform=None, environ=None, home=None, bridge=True):
     raise ValueError('This launcher supports Windows and macOS.')
 
 
-def restart(system_proxy=False):
-    if sys.platform != 'darwin':
-        raise ValueError('Automatic restart currently supports macOS only; quit the app and use launch.')
-    # Ask the application to quit normally; never force-kill unsaved work.
-    # Validate the selected network before asking the current app to quit.
-    if system_proxy:
-        mac_system_proxy()
+def _quit_windows(executable):
+    import ntpath
+    # Pass the path as data, never interpolate it into PowerShell source.
+    powershell = ntpath.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    script = r"""
+$ErrorActionPreference = 'Stop'
+function Current-App {
+    @(Get-Process -Name Antigravity -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:AGCF_TARGET_APP })
+}
+$processes = Current-App
+foreach ($process in $processes) {
+    if ($process.MainWindowHandle -ne 0) { [void]$process.CloseMainWindow() }
+}
+$deadline = [DateTime]::UtcNow.AddSeconds(30)
+while ((Current-App).Count -gt 0) {
+    if ([DateTime]::UtcNow -ge $deadline) {
+        throw 'Antigravity has not quit. Save your work and quit normally, then retry. No process was killed.'
+    }
+    Start-Sleep -Milliseconds 250
+}
+"""
+    env = launch_environment()
+    env['AGCF_TARGET_APP'] = executable
+    subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-Command', script], env=env, check=True, timeout=40)
+
+
+def _selected_proxy(system_proxy=False, client_proxy=False):
+    if client_proxy:
+        selected = select_client_proxy()
+        print('本次选择 ' + selected.client + '：' + selected.url)
+        print('如出现 HTTP 400 地区限制，请手动退出当前代理、开启另一个客户端，再运行本入口；不会自动切换。')
+        return selected.environment()
+    return system_proxy_environment() if system_proxy else None
+
+
+def restart(system_proxy=False, client_proxy=False):
+    # Resolve application and validate the network before requesting normal quit.
     command = launch_command()
-    executable = str(Path(command[2]) / 'Contents/MacOS/Antigravity')
-    def running():
-        result = subprocess.run(['/bin/ps', '-axo', 'pid=,args='], capture_output=True, text=True, check=True)
-        commands = [line.strip().split(None, 1)[1] for line in result.stdout.splitlines() if len(line.strip().split(None, 1)) == 2]
-        return any(value == executable or value.startswith(executable+' ') for value in commands)
-    if running():
-        subprocess.run(['/usr/bin/osascript', '-e', 'tell application id "com.google.antigravity" to quit'], check=True, timeout=35)
-        deadline = time.monotonic() + 30
-        while running():
-            if time.monotonic() >= deadline:
-                raise ValueError('Antigravity has not quit. Save/finish pending work and retry; no process was killed.')
-            time.sleep(0.5)
-    launch(system_proxy=system_proxy)
+    proxy = _selected_proxy(system_proxy, client_proxy)
+    if sys.platform == 'win32':
+        _quit_windows(command[0])
+    elif sys.platform == 'darwin':
+        executable = str(Path(command[2]) / 'Contents/MacOS/Antigravity')
+        def running():
+            result = subprocess.run(['/bin/ps', '-axo', 'pid=,args='], capture_output=True, text=True, check=True)
+            commands = [line.strip().split(None, 1)[1] for line in result.stdout.splitlines() if len(line.strip().split(None, 1)) == 2]
+            return any(value == executable or value.startswith(executable + ' ') for value in commands)
+        if running():
+            subprocess.run(['/usr/bin/osascript', '-e', 'tell application id "com.google.antigravity" to quit'], check=True, timeout=35)
+            deadline = time.monotonic() + 30
+            while running():
+                if time.monotonic() >= deadline:
+                    raise ValueError('Antigravity has not quit. Save/finish pending work and retry; no process was killed.')
+                time.sleep(0.5)
+    else:
+        raise ValueError('Automatic restart supports macOS and Windows only.')
+    launch(system_proxy=system_proxy, client_proxy=client_proxy, _prepared_proxy=proxy)
 
 
-def launch(bridge=True, system_proxy=False):
+def launch(bridge=True, system_proxy=False, client_proxy=False, _prepared_proxy=None):
     command = launch_command(bridge=bridge)
-    options = {'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == 'win32' else {'start_new_session': True}
-    if system_proxy and sys.platform != 'darwin':
-        raise ValueError('--system-proxy currently supports macOS only.')
-    proxy = mac_system_proxy() if system_proxy else None
+    options = {'creationflags': getattr(subprocess, 'DETACHED_PROCESS', 8) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 512)} if sys.platform == 'win32' else {'start_new_session': True}
+    proxy = _prepared_proxy if _prepared_proxy is not None else _selected_proxy(system_proxy, client_proxy)
     env = launch_environment(proxy=proxy)
-    if system_proxy:
+    if (system_proxy or client_proxy) and sys.platform == 'darwin':
         command = mac_proxy_command(command, env)
     subprocess.Popen(
         command,
@@ -220,21 +255,32 @@ def launch(bridge=True, system_proxy=False):
         stderr=subprocess.DEVNULL, **options,
     )
     print('已提交官方应用启动请求；未改写安装包或接管登录。')
-    print('本次跟随系统 HTTPS 代理：' + proxy['HTTPS_PROXY'] if system_proxy else '本次未传入代理环境变量。')
+    if proxy:
+        for key in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'):
+            if key in proxy:
+                print(key + '=' + proxy[key])
+    else:
+        print('系统未配置手动代理，使用现有系统网络路由。' if system_proxy else '本次未传入代理环境变量。')
     if not bridge:
         return
-    print('如果 Antigravity 已经运行，请保存工作并完全退出后再运行 launch。此命令不会强制重启。')
+    print('代理环境仅对新进程生效；更换代理后请使用增强入口正常重启。')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native', 'restart'))
-    parser.add_argument('--system-proxy', action='store_true', help='明确为本次 macOS 启动使用当前系统 HTTP/HTTPS 代理；不改系统和账号配置')
+    parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native', 'restart', 'check-proxy'))
+    network = parser.add_mutually_exclusive_group()
+    network.add_argument('--client-proxy', action='store_true', help='识别已开启的 Veee/Clash 代理；两者同时开启时优先 Veee，失败不自动切换')
+    network.add_argument('--system-proxy', action='store_true', help='为本次 macOS/Windows 启动沿用当前系统 HTTP/HTTPS/SOCKS 代理；不改系统和账号配置')
     arguments = parser.parse_args()
     action = arguments.action
-    if arguments.system_proxy and action not in ('restart', 'launch', 'launch-native'):
-        parser.error('--system-proxy 仅用于启动或重启。')
+    if (arguments.system_proxy or arguments.client_proxy) and action not in ('restart', 'launch', 'launch-native', 'check-proxy'):
+        parser.error('代理选项仅用于启动、重启或 check-proxy。')
     try:
+        if action == 'check-proxy':
+            proxy = _selected_proxy(system_proxy=arguments.system_proxy, client_proxy=not arguments.system_proxy)
+            print(json.dumps(proxy, ensure_ascii=False, indent=2))
+            return 0
         if action == 'audit':
             print(json.dumps(runtime_audit(SOURCE, DESTINATION), ensure_ascii=False, indent=2))
             return 0
@@ -242,10 +288,10 @@ def main():
             print(json.dumps(harden_dashboard(), ensure_ascii=False, indent=2))
             return 0
         if action == 'restart':
-            restart(system_proxy=arguments.system_proxy)
+            restart(system_proxy=arguments.system_proxy, client_proxy=arguments.client_proxy)
             return 0
         if action in ('launch', 'launch-native'):
-            launch(bridge=action == 'launch', system_proxy=arguments.system_proxy)
+            launch(bridge=action == 'launch', system_proxy=arguments.system_proxy, client_proxy=arguments.client_proxy)
             return 0
         if action == 'install':
             install()

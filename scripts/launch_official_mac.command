@@ -1,4 +1,4 @@
 #!/bin/zsh
 set -eu
-cd "$(dirname "$0")/.."
-exec /usr/bin/env python3 scripts/manage_panel.py launch-native
+cd -- "${0:A:h}/.."
+exec /usr/bin/env python3 scripts/manage_panel.py launch-native --client-proxy

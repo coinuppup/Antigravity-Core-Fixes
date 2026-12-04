@@ -40,10 +40,18 @@
     },
     {
       "id": "launch-network-environment",
-      "implementation": "sanitized-default-with-explicit-macos-system-proxy-option",
+      "implementation": "explicit-client-proxy-discovery-or-system-proxy",
       "migration": "implemented",
       "defaultProxyInjection": false,
-      "macDesktopSystemProxyOptIn": true
+      "desktopProxySelection": [
+        "Veee",
+        "Clash"
+      ],
+      "desktopPlatforms": [
+        "darwin",
+        "win32"
+      ],
+      "automaticClientFallback": false
     },
     {
       "id": "reveal-file-clipboard",

@@ -38,7 +38,7 @@ class LaunchTests(unittest.TestCase):
         command = ['/usr/bin/open', '-a', '/Applications/Antigravity.app', '--args', '--remote-debugging-port=0']
         with patch.object(panel.sys, 'platform', 'darwin'), \
              patch.object(panel, 'launch_command', return_value=command), \
-             patch.object(panel, 'mac_system_proxy', return_value={'HTTPS_PROXY': 'http://127.0.0.1:15236'}), \
+             patch.object(panel, 'system_proxy_environment', return_value={'HTTPS_PROXY': 'http://127.0.0.1:15236'}), \
              patch.dict(panel.os.environ, {'HTTPS_PROXY': 'http://stale:7897'}, clear=True), \
              patch.object(panel.subprocess, 'Popen') as spawn:
             panel.launch(system_proxy=True)
@@ -50,11 +50,76 @@ class LaunchTests(unittest.TestCase):
 
     def test_proxy_failure_does_not_quit_or_launch_the_running_app(self):
         with patch.object(panel.sys, 'platform', 'darwin'), \
-             patch.object(panel, 'mac_system_proxy', side_effect=ValueError('dead proxy')), \
+             patch.object(panel, 'system_proxy_environment', side_effect=ValueError('dead proxy')), \
              patch.object(panel.subprocess, 'run') as run, \
              patch.object(panel.subprocess, 'Popen') as spawn:
             with self.assertRaises(ValueError):
                 panel.restart(system_proxy=True)
+        run.assert_not_called()
+        spawn.assert_not_called()
+
+    def test_windows_launch_receives_full_proxy_environment_without_macos_arguments(self):
+        proxy = {'HTTP_PROXY': 'http://127.0.0.1:7897', 'HTTPS_PROXY': 'http://127.0.0.1:7897', 'ALL_PROXY': 'http://127.0.0.1:7897'}
+        with patch.object(panel.sys, 'platform', 'win32'), \
+             patch.object(panel, 'launch_command', return_value=[r'C:\Apps\张 三\Antigravity.exe', '--remote-debugging-port=0']), \
+             patch.object(panel, 'system_proxy_environment', return_value=proxy), \
+             patch.object(panel.subprocess, 'Popen') as spawn:
+            panel.launch(system_proxy=True)
+        argv = spawn.call_args.args[0]
+        env = spawn.call_args.kwargs['env']
+        self.assertNotIn('--env', argv)
+        self.assertIn('--remote-debugging-port=0', argv)
+        self.assertEqual(env['ALL_PROXY'], proxy['ALL_PROXY'])
+        self.assertEqual(env['https_proxy'], proxy['HTTPS_PROXY'])
+        self.assertEqual(env['NO_PROXY'], 'localhost,127.0.0.1,::1')
+
+    def test_windows_quit_passes_unicode_executable_as_data_and_never_force_kills(self):
+        executable = r'C:\Users\张 三\Antigravity.exe'
+        with patch.object(panel.subprocess, 'run') as run:
+            panel._quit_windows(executable)
+        args, kwargs = run.call_args
+        self.assertEqual(kwargs['env']['AGCF_TARGET_APP'], executable)
+        self.assertNotIn(executable, args[0][-1])
+        self.assertIn('CloseMainWindow()', args[0][-1])
+        self.assertNotIn('Stop-Process', args[0][-1])
+        self.assertNotIn('taskkill', args[0][-1])
+        self.assertEqual(kwargs['timeout'], 40)
+
+    def test_windows_restart_does_not_launch_when_normal_quit_fails(self):
+        with patch.object(panel.sys, 'platform', 'win32'), \
+             patch.object(panel, 'launch_command', return_value=[r'C:\Apps\Antigravity.exe']), \
+             patch.object(panel, 'system_proxy_environment', return_value={}), \
+             patch.object(panel, '_quit_windows', side_effect=TimeoutError('pending save')), \
+             patch.object(panel, 'launch') as launch:
+            with self.assertRaises(TimeoutError):
+                panel.restart(system_proxy=True)
+        launch.assert_not_called()
+
+    def test_windows_batch_launcher_and_legacy_mac_entry_enable_system_proxy(self):
+        root = Path(__file__).resolve().parents[1]
+        batch = (root / 'Windows 启动增强.bat').read_text()
+        self.assertEqual(batch.count('restart --client-proxy'), 2)
+        self.assertIn('restart', (root / 'scripts/launch_mac.py').read_text())
+        self.assertIn('--client-proxy', (root / 'scripts/launch_mac.py').read_text())
+
+    def test_client_choice_is_passed_to_native_launch(self):
+        from proxy_clients import Selection
+        with patch.object(panel.sys, 'platform', 'darwin'), \
+             patch.object(panel, 'launch_command', return_value=['/usr/bin/open', '-a', '/Applications/Antigravity.app']), \
+             patch.object(panel, 'select_client_proxy', return_value=Selection('Clash', 'http://127.0.0.1:7989')), \
+             patch.object(panel.subprocess, 'Popen') as spawn:
+            panel.launch(client_proxy=True)
+        argv = spawn.call_args.args[0]
+        self.assertIn('HTTPS_PROXY=http://127.0.0.1:7989', argv)
+        self.assertIn('ALL_PROXY=http://127.0.0.1:7989', argv)
+
+    def test_failed_client_selection_never_closes_the_app(self):
+        with patch.object(panel, 'launch_command', return_value=['/usr/bin/open', '-a', '/Applications/Antigravity.app']), \
+             patch.object(panel, 'select_client_proxy', side_effect=ValueError('Veee unavailable')), \
+             patch.object(panel.subprocess, 'run') as run, \
+             patch.object(panel.subprocess, 'Popen') as spawn:
+            with self.assertRaises(ValueError):
+                panel.restart(client_proxy=True)
         run.assert_not_called()
         spawn.assert_not_called()
 

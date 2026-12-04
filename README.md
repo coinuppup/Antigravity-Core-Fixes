@@ -16,7 +16,7 @@
 | 表格预览 | Excel、CSV、TSV 网格预览 |
 | 文档预览 | Word 排版预览，PowerPoint 翻页与缩放 |
 | 目录更新 | 监听工作区文件变化并更新文件树 |
-| 启动与检查 | 跨平台启动、macOS 显式沿用系统代理、插件状态查询及只读审查 |
+| 启动与检查 | 双平台识别 Veee/Clash 代理、正常重启、插件状态查询及只读审查 |
 
 ## 安装与启动
 
@@ -49,6 +49,8 @@ Windows 将 `python3` 换为 `py -3`。
 | `uninstall` | 卸载插件 |
 | `launch` | 启动 Antigravity 并加载界面增强 |
 | `launch-native` | 正常启动 Antigravity，不附加调试参数 |
+| `restart` | 正常退出并重启，等待保存提示，不强制结束进程 |
+| `check-proxy` | 只读显示 Veee/Clash 选择结果，不启动或重启应用 |
 | `audit` | 只读检查插件部署和功能依赖 |
 | `harden-dashboard` | 清理已安装 Context Dashboard 的旧补丁工具，关闭自动改启动配置、自动重启和宿主汉化；旧补丁脚本直接删除，不备份 |
 
@@ -57,7 +59,7 @@ Context Dashboard 是独立插件，需另行安装。
 ## 兼容性
 
 - 插件安装在用户目录，安装与启动流程不改写官方安装包或签名。
-- 登录、凭据续期和模型访问由官方客户端处理。管理命令默认排除继承的 HTTP/HTTPS/ALL/FTP/NO_PROXY 环境变量，不读取系统代理；macOS 明确指定 `--system-proxy` 时，才读取当前系统 HTTP/HTTPS 代理并通过 `open --env` 传给本次应用。桌面增强快捷方式已选择此模式，详见下方说明。
+- 登录、凭据续期和模型访问由官方客户端处理。增强入口明确启用 `--client-proxy`，识别运行中的 Veee/Clash 实际代理。HTTP_PROXY、HTTPS_PROXY、ALL_PROXY 使用同一选定入口，提供大小写形式及本机 NO_PROXY；macOS 使用 `open --env`，Windows 使用子进程环境。普通管理命令不带代理选项时仍清除继承的旧代理变量。
 - 部分界面增强依赖本机运行时桥接，官方支持范围尚未确认。功能依赖见 [能力清单](plugin/runtime-capabilities.json)，客户端升级后应检查兼容性。
 
 ## 同仓库插件与源码部署
@@ -138,26 +140,32 @@ PDF 标签收到目录时会显示明确的 **选择 PDF 文件** 页面，仅�
 阅读器提供始终可见的 **选择 / 高亮 / 文字 / 手绘 / 批注** 按钮。添加文字批注：先点“选择”，选中正文，再点“批注”；没有选区时显示已有批注列表。标注完成后点 **保存标注**。验证与兼容边界见 [PDF 验证记录](docs/ux/20261202-pdf-validation.md)。
 
 
-### macOS 桌面入口（2026-12-04）
+### Mac / Windows 代理启动（2026-12-04）
 
-桌面保留“筛选Antigravity新加坡节点.command”和“启动Antigravity增强.command”两个相关入口。节点筛选按需单独运行，不再参与插件启动链。增强启动快捷方式是指向仓库 `Mac 启动增强.command` 的软链接：定位真实仓库后正常重启官方客户端并加载插件所需的本机桥接参数，不复制客户端；当前入口明确指定 `--system-proxy`，沿用系统代理。已运行时会请求正常退出，不强制杀死进程。
+仓库的 `Mac 启动增强.command`、`Windows 启动增强.bat` 统一执行 `restart --client-proxy`。桌面的“启动Antigravity增强.command”是指向仓库 Mac 入口的软链接，单独的节点筛选脚本保持独立，不参与启动。没有客户端副本或桌面脚本副本。
 
+日常只开启并连接一个代理客户端即可：
 
-### 官方登录的显式网络代理启动（2026-12-04）
+1. 只开 Veee：识别 Veee 当前进程拥有的代理监听，使用实际端口。
+2. 只开 Clash：识别 Clash/Mihomo 内核拥有的代理监听，使用实际端口。
+3. 两者都开且有代理监听：优先 Veee。
+4. 选中的客户端连接失败：提示处理并停止，保留已有反重力进程；不会自动尝试另一个客户端。
+5. 代理能连通但原生模型出现 `HTTP 400 / User location is not supported`：由用户完全退出当前代理、连接另一个，再运行同一增强入口。没有后台切换、地区失败回退或自动节点选择。
 
-继续使用 Google Official：仓库 `Mac 启动增强.command`（桌面快捷方式指向同一文件）使用 `restart --system-proxy`，每次读取 macOS 当前已启用的 HTTP/HTTPS 代理，为本次官方应用及其子进程传入标准代理环境；不写死 Veee/Clash 端口，不设置系统或 launchctl 代理，不启用 Enterprise Gateway 或 CC Switch 供应商路由，不读取或转交 OAuth 凭据。本机回环通信绕过代理。启动前先验证当前代理端口可连接；系统 HTTPS 代理未启用、地址无效或端口不通时，在退出当前应用之前明确停止，不静默直连，也不尝试其他客户端端口。普通 `launch` / `restart` 不带该参数时继续不传入代理。
+Mac 通过进程与 lsof 查询监听归属；Windows 通过进程与 Get-NetTCPConnection 查询归属。只探测这两个客户端实际拥有的本机监听，优先 HTTP CONNECT，其次 SOCKS5；不使用固定端口、不扫描预设端口。代理健康探测仅建立无认证的 Google 网络隧道，不能证明账号或模型生成资格。
 
-这改变的是网络出口，不是客户端内置网络设置，也不是官方对账号安全的保证。Google 账号资格、地区和服务使用要求仍然适用。
+三个代理变量统一使用同一个选定入口，与用户提供的 Windows 启动示例一致。HTTP 代理可通过 CONNECT 承载 HTTPS；SOCKS-only 时三项统一使用 SOCKS5。遗留代理变量先清除，本机 localhost、127.0.0.1、::1 绕过代理。启动器不修改系统代理、launchctl、客户端节点、供应商网关、账号或官方程序文件，也不启动已经关闭的 Veee/Clash。
 
+增强入口会正常退出并重启反重力，让新环境进入主进程和原生 language_server。Windows 会请求关闭目标官方程序的主窗口，保存提示未处理或进程未退出时停止，不强制结束。切换代理之后要再次运行增强入口，已经运行的进程不会自动改变代理环境。
 
-#### Veee / Clash 日常切换
+只查询选择结果：
 
-1. 连接所选客户端，并开启该客户端的 **系统代理**。仅打开应用不等于已接管系统代理；Clash Verge 可在首页开启“系统代理”。
-2. 双击桌面增强快捷方式，或仓库内 `Mac 启动增强.command`。启动器只读取 macOS 当前有效的 HTTP/HTTPS 代理地址和端口，不依赖客户端进程名，不使用固定端口。
-3. 从 Veee 换为 Clash，或反向切换后，再运行同一入口正常重启 Antigravity。已经运行的后台进程不会自动更新启动环境。
+```sh
+python3 scripts/manage_panel.py check-proxy --client-proxy
+```
 
-两个客户端同时运行时，以 macOS 当前系统代理配置为准。读取时忽略其他接口的嵌套配置，不使用上次启动的地址或终端遗留代理变量。启动日志显示本次使用的系统 HTTPS 代理地址，便于核对。
+Windows 使用 `py -3` 替代 `python3`。需要明确沿用系统代理而非客户端优先策略时，可使用 `restart --system-proxy`，该模式读取 macOS 系统代理或 Windows 当前用户 Internet Settings；单地址、分协议地址和 SOCKS 均会统一为一个选定入口。PAC 不在本启动器中求值。不带代理参数的普通管理命令不注入代理。
 
-此模式传递系统 HTTP/HTTPS 代理端点，客户端自身的节点及规则仍由客户端管理；不把系统 PAC 脚本或全部绕过规则翻译为应用环境变量。PAC/自动发现、仅 SOCKS 或仅 TUN 且没有系统 HTTPS 代理的配置不由本模式推测，需开启 HTTP/HTTPS 系统代理；需要纯系统路由启动时可使用不带 `--system-proxy` 的管理命令。节点筛选脚本与启动脚本独立，启动时不自动筛选或切换节点。
+本次同账号、同模型的 Mac 原生测试：Clash 返回 OK；Veee 即使统一三项变量仍返回 Google 地区 HTTP 400。两条路径的差异不能通过端口探测判定，用户手动切换。
 
-验证方法及实机边界见 [macOS 系统代理验证记录](docs/validation/20261204-macos-system-proxy.md)。
+验证详情和 Windows 实机限制见 [双平台代理启动验证](docs/validation/20261204-client-proxy-launch.md)。

@@ -2,9 +2,12 @@
 setlocal
 where py.exe >nul 2>&1
 if errorlevel 1 goto python
-py -3 "%~dp0scripts\manage_panel.py" launch
+py -3 -B "%~dp0scripts\manage_panel.py" restart --client-proxy
+set "AGCF_EXIT_CODE=%errorlevel%"
 goto done
 :python
-python "%~dp0scripts\manage_panel.py" launch
+python -B "%~dp0scripts\manage_panel.py" restart --client-proxy
+set "AGCF_EXIT_CODE=%errorlevel%"
 :done
-if errorlevel 1 pause
+if not "%AGCF_EXIT_CODE%"=="0" pause
+exit /b %AGCF_EXIT_CODE%

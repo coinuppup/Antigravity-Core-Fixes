@@ -23549,213 +23549,53 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
   function initFileLinkAutoHealing() {
-
-
-
-
-
-
-
+    const navigation=window.__agcfFileNavigation||(window.__agcfFileNavigation={entries:[],index:-1});
+    const toUri=path=>{const normalized=path.replaceAll('\\','/');if(normalized.startsWith('//')){const parts=normalized.slice(2).split('/');return 'file://'+parts.shift()+'/'+parts.map(encodeURIComponent).join('/');}return 'file://'+(/^[a-z]:/i.test(normalized)?'/':'')+normalized.split('/').map(encodeURIComponent).join('/');};
+    const record=(base,path,hash)=>{if(navigation.entries[navigation.index]?.path!==base){navigation.entries=base?[{path:base,hash:''}]:[];navigation.index=navigation.entries.length-1;}navigation.entries.splice(navigation.index+1);navigation.entries.push({path,hash});if(navigation.entries.length>100)navigation.entries.shift();navigation.index=navigation.entries.length-1;};
+    const travel=(event,direction)=>{const current=window.__antigravityActiveFilePath?.(),next=navigation.index+direction;if(!current||navigation.entries[navigation.index]?.path!==current||next<0||next>=navigation.entries.length)return false;const open=ToolkitCore.getOpenFileFn();if(!open)return false;event.preventDefault();event.stopImmediatePropagation();const target=navigation.entries[next];navigation.index=next;void Promise.resolve(open(toUri(target.path)+(target.hash||''))).catch(error=>{navigation.index-=direction;ToolkitCore.showToast('返回文件失败：'+error.message);});return true;};
+    const handleNavigation=event=>{const label=event.target.closest?.('button[aria-label]')?.getAttribute('aria-label');if(event.button===0&&label==='Go Back')travel(event,-1);else if(event.button===0&&label==='Go Forward')travel(event,1);};
+    const handleKey=event=>{if(event.defaultPrevented||event.target?.closest?.('input,textarea,[contenteditable=true]'))return;if(event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey){if(event.key==='ArrowLeft')travel(event,-1);else if(event.key==='ArrowRight')travel(event,1);}};
+    let linkRequest=0;
     const handleClick = (e) => {
-
-
-
-
-
-
-
-      const link = e.target.closest('a[href^="file:"], a[href*="file:///"], [data-uri^="file:"], [data-file-path]');
-
-
-
-
-
-
-
-      if (!link) return;
-
-
-
-
-
-
-
-      let rawHref = link.getAttribute('href') || link.getAttribute('data-uri') || link.getAttribute('data-file-path') || '';
-
-
-
-
-
-
-
-      if (!rawHref.startsWith('file:') && !rawHref.includes('file:///')) return;
-
-
-
-
-
-
-
-      // Check for malformed URL patterns like "% " (percent followed by literal space) or unescaped sequences
-
-
-
-
-
-
-
-      if (rawHref.includes('% ') || rawHref.includes('%25 ') || /%[0-9a-fA-F]?(\s|$)/.test(rawHref)) {
-
-
-
-
-
-
-
-        e.preventDefault();
-
-
-
-
-
-
-
-        e.stopPropagation();
-
-
-
-
-
-
-
-        e.stopImmediatePropagation();
-
-
-
-
-
-
-
-        const cleanUri = rawHref.replace(/% /g, '%20').replace(/%2520/g, '%20');
-
-
-
-
-
-
-
-        link.setAttribute('href', cleanUri);
-
-
-
-
-
-
-
-        if (link.getAttribute('data-uri')) link.setAttribute('data-uri', cleanUri);
-
-
-
-
-
-
-
-        const openFn = ToolkitCore.getOpenFileFn();
-
-
-
-
-
-
-
-        if (openFn) {
-
-
-
-
-
-
-
-          openFn(cleanUri);
-
-
-
-
-
-
-
-          const fileName = decodeURIComponent(cleanUri.split('/').pop());
-
-
-
-
-
-
-
-          ToolkitCore.showToast(`✓ 已自动修正链接并打开: ${fileName}`);
-
-
-
-
-
-
-
+      if(e.button!==0&&e.button!==1)return;
+      const anchor=e.target.closest?.('a[href],button[data-uri],[data-file-path]');
+      const raw=anchor?.getAttribute('href')||anchor?.getAttribute('data-uri')||anchor?.getAttribute('data-file-path');
+      const base=window.__antigravityActiveFilePath?.();
+      const preview=anchor?.closest('[data-testid*="markdown"],.markdown-body,[class*="markdown"],[role="region"][aria-label="File Viewer"]')||anchor?.matches('button.text-link[data-uri],button.inline-pill[data-uri]');
+      if(anchor&&preview&&!e.defaultPrevented&&(e.button===0||e.button===1)&&!e.altKey){
+        const resolved=window.__agcfPreviewHelpers?.resolveLocalFileLink(raw,base||'/__agcf__.md');
+        const open=ToolkitCore.getOpenFileFn();
+        if(resolved&&open&&window.antigravityFS?.inspectFile){
+          e.preventDefault();e.stopImmediatePropagation();
+          const newTab=e.button===1||e.metaKey||e.ctrlKey||e.shiftKey,request=newTab?null:++linkRequest;
+          void(async()=>{let candidate=resolved.path,found;
+            for(let attempt=0;attempt<3;attempt++){
+              try{const info=await (window.antigravityFS.resolveLinkPath||window.antigravityFS.inspectFile)(candidate);if(info.kind!=='directory'){found=info.path;break;}}catch{}
+              try{const decoded=decodeURIComponent(candidate);if(decoded===candidate)break;candidate=decoded;}catch{break;}
+            }
+            if(!found){ToolkitCore.showToast('无法打开文件：目标不存在、无法读取或尚未同步到本机。');return;}
+            if(!newTab&&request!==linkRequest)return;
+            if(!newTab)record(base,found,resolved.hash);
+            await open(toUri(found)+resolved.hash,undefined,undefined,{event:e});
+          })().catch(error=>ToolkitCore.showToast('文件打开失败：'+error.message));return;
         }
-
-
-
-
-
-
-
       }
 
-
-
-
-
-
-
     };
-
-
-
-
-
-
-
-    document.addEventListener('click', handleClick, true);
-
-
-
-
-
-
-
+    let navBar;
+    const syncNavigation=()=>{const crumbs=document.querySelector('nav[aria-label="File path breadcrumbs"]');if(!crumbs){navBar?.remove();navBar=null;return;}if(!navBar?.isConnected){navBar=document.createElement('div');navBar.dataset.agcfFileNavigation='';navBar.setAttribute('aria-label','文件阅读历史');navBar.style.cssText='display:flex;align-items:center;gap:2px;flex:none;margin-right:6px';for(const [direction,label,path] of [[-1,'后退','m12 4-6 6 6 6'],[1,'前进','m8 4 6 6-6 6']]){const button=document.createElement('button');button.type='button';button.setAttribute('aria-label',label);button.title=label+'（Alt + '+(direction<0?'←':'→')+'）';button.style.cssText='width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:inherit;cursor:pointer';button.innerHTML='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="'+path+'"/></svg>';button.onclick=event=>travel(event,direction);navBar.append(button);}crumbs.before(navBar);}const current=window.__antigravityActiveFilePath?.(),valid=navigation.entries[navigation.index]?.path===current;navBar.children[0].disabled=!valid||navigation.index<=0;navBar.children[1].disabled=!valid||navigation.index>=navigation.entries.length-1;for(const button of navBar.children)button.style.opacity=button.disabled?'.3':'1';};
+    const navTimer=typeof document==='undefined'?null:setInterval(syncNavigation,250);if(typeof document!=='undefined')syncNavigation();
+    window.addEventListener('click', handleNavigation, true);
+    window.addEventListener('keydown',handleKey,true);
+    window.addEventListener('click', handleClick, true);
+    window.addEventListener('auxclick', handleClick, true);
     return () => {
-
-
-
-
-
-
-
-      document.removeEventListener('click', handleClick, true);
-
-
-
-
-
-
-
+      if(navTimer!==null)clearInterval(navTimer);navBar?.remove();
+      window.removeEventListener('click',handleNavigation,true);
+      window.removeEventListener('keydown',handleKey,true);
+      window.removeEventListener('click', handleClick, true);
+      window.removeEventListener('auxclick', handleClick, true);
     };
-
-
-
-
-
-
-
   }
 
 
@@ -24745,6 +24585,7 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
     window.__antigravityChatEnhancerCleanup = () => {
+      window.__antigravityMdTocCleanup?.();
 
 
 
@@ -24953,1113 +24794,261 @@ async function diffFolderChildren(childrenContainer, dirPath, depth, expandedSet
 
 
 (function initMarkdownTocNavigator() {
-
-
-
+  window.__antigravityMdTocCleanup?.();
   if (window.__antigravityMdTocInstalled) return;
-
-
-
   window.__antigravityMdTocInstalled = true;
-
-
-
-
-
-
-
+  let layoutStyle=document.getElementById('ag-md-toc-layout');if(!layoutStyle){layoutStyle=document.createElement('style');layoutStyle.id='ag-md-toc-layout';layoutStyle.textContent='#ag-md-toc-pill{position:static!important;flex-shrink:0;margin-left:6px}#ag-md-toc-popup{position:fixed!important}';document.head.append(layoutStyle);}
   console.log('[MarkdownTOC] Initializing High-Fidelity TOC Navigator...');
-
-
-
-
-
-
-
   let _activeTocPill = null;
-
-
-
   let _activeTocPanel = null;
-
-
-
-  let _scrollSpyTimer = null;
-
-
-
-
-
-
-
+  let _scrollSpyTimer = null, scrollElement=null, scrollHandler=null;
+  function detachScrollSpy(){if(scrollElement&&scrollHandler)scrollElement.removeEventListener('scroll',scrollHandler);scrollElement=null;scrollHandler=null;clearTimeout(_scrollSpyTimer);_scrollSpyTimer=null;}
   function findMarkdownContainer() {
-
-
-
     // Avoid injecting into PDF or Office viewers
-
-
-
     if (document.getElementById('antigravity-office-host')) return null;
-
-
-
-
-
-
-
     return document.querySelector('[role="region"][aria-label="File Viewer"]') ||
-
-
-
            document.querySelector('[role="region"][aria-label*="Artifact"]') ||
-
-
-
            document.querySelector('[data-testid*="artifact"]') ||
-
-
-
            document.querySelector('.file-viewer-root') ||
-
-
-
            document.querySelector('.markdown-body, .prose');
-
-
-
   }
-
-
-
-
-
-
-
   function findMarkdownHeadings(container) {
-
-
-
     if (!container) return [];
-
-
-
     if (document.getElementById('antigravity-office-host')) return [];
-
-
-
-
-
-
-
     const headings = Array.from(container.querySelectorAll('h1, h2, h3, h4')).map((h, idx) => ({
-
-
-
       index: idx,
-
-
-
       level: parseInt(h.tagName.slice(1), 10),
-
-
-
       tag: h.tagName,
-
-
-
       text: h.innerText.replace(/[\r\n\t]+/g, ' ').trim(),
-
-
-
       element: h
-
-
-
     })).filter(h => h.text.length > 0 && !(h.element && typeof h.element.closest === 'function' && h.element.closest('#antigravity-office-host')));
-
-
-
-
-
-
-
     return headings;
-
-
-
   }
-
-
-
-
-
-
-
   function findScrollContainer(fileRegion) {
-
-
-
     if (!fileRegion) return null;
-
-
-
     let curr = fileRegion.querySelector('.overflow-y-auto') ||
-
-
-
                fileRegion.querySelector('[style*="overflow-y: auto"]') ||
-
-
-
                fileRegion.querySelector('.flex.flex-col.h-full.w-full');
-
-
-
     if (curr) return curr;
-
-
-
     const all = fileRegion.querySelectorAll('*');
-
-
-
     for (const el of all) {
-
-
-
       if (el.scrollHeight > el.clientHeight && el.clientHeight > 200) {
-
-
-
         return el;
-
-
-
       }
-
-
-
     }
-
-
-
     return fileRegion;
-
-
-
   }
-
-
-
-
-
-
-
   function updateTocUI() {
-
-
-
     const container = findMarkdownContainer();
-
-
-
     if (!container) {
-
-
-
       removeTocUI();
-
-
-
       return;
-
-
-
     }
-
-
-
-
-
-
-
     const headings = findMarkdownHeadings(container);
-
-
-
     if (headings.length < 2) {
-
-
-
       removeTocUI();
-
-
-
       return;
-
-
-
     }
-
-
-
-
-
-
-
     // Attach floating capsule if not present
-
-
-
     let pill = document.getElementById('ag-md-toc-pill');
-
-
-
-    if (!pill || !container.contains(pill)) {
-
-
-
+    if (!pill || !pill.isConnected) {
       if (pill) pill.remove();
-
-
-
       pill = document.createElement('button');
-
-
-
       pill.id = 'ag-md-toc-pill';
-
-
-
       pill.title = '打开文档章节大纲与目录直达';
-
-
-
       pill.style.cssText = `
-
-
-
-        position: absolute;
-
-
-
-        top: 12px;
-
-
-
-        right: 24px;
-
-
-
+        position: static;
+        flex-shrink: 0;
+        margin-left: 6px;
         z-index: 100;
-
-
-
         background: rgba(255, 255, 255, 0.94);
-
-
-
         backdrop-filter: blur(8px);
-
-
-
         -webkit-backdrop-filter: blur(8px);
-
-
-
         border: 1px solid rgba(0, 0, 0, 0.1);
-
-
-
         color: #1f1f1f;
-
-
-
         border-radius: 16px;
-
-
-
         padding: 5px 12px;
-
-
-
         font-size: 11.5px;
-
-
-
         font-weight: 600;
-
-
-
         cursor: pointer;
-
-
-
         display: flex;
-
-
-
         align-items: center;
-
-
-
         gap: 6px;
-
-
-
         box-shadow: 0 2px 10px rgba(60, 64, 67, 0.12);
-
-
-
         transition: all 0.2s ease;
-
-
-
         font-family: system-ui, -apple-system, sans-serif;
-
-
-
       `;
-
-
-
       pill.onmouseenter = () => {
-
-
-
         pill.style.background = '#ffffff';
-
-
-
         pill.style.boxShadow = '0 4px 14px rgba(60, 64, 67, 0.18)';
-
-
-
         pill.style.transform = 'translateY(-1px)';
-
-
-
       };
-
-
-
       pill.onmouseleave = () => {
-
-
-
         pill.style.background = 'rgba(255, 255, 255, 0.94)';
-
-
-
         pill.style.boxShadow = '0 2px 10px rgba(60, 64, 67, 0.12)';
-
-
-
         pill.style.transform = 'none';
-
-
-
       };
-
-
-
       pill.onclick = toggleTocPanel;
-
-
-
       container.style.position = 'relative';
-
-
-
-      container.appendChild(pill);
-
-
-
+      const toolbar=document.querySelector('nav[aria-label="File path breadcrumbs"]')?.parentElement;
+      if(toolbar)toolbar.appendChild(pill);else container.prepend(pill);
       _activeTocPill = pill;
-
-
-
     }
-
-
-
-
-
-
-
-    pill.innerHTML = `<span>📑</span><span>大纲 (${headings.length}节)</span>`;
-
-
-
-
-
-
-
-    const panel = document.getElementById('ag-md-toc-panel');
-
-
-
+    pill.textContent = `大纲 (${headings.length}节)`;
+    pill.setAttribute('aria-expanded',String(_activeTocPanel?.style.display==='flex'));
+    const toolbar=document.querySelector('nav[aria-label="File path breadcrumbs"]')?.parentElement;if(toolbar&&pill.parentElement!==toolbar)toolbar.appendChild(pill);
+    const panel = document.getElementById('ag-md-toc-popup');
     if (panel && panel.style.display !== 'none') {
-
-
-
-      renderTocList(panel, headings, container);
-
-
-
+      const signature=headings.map(h=>h.text).join('|');if(panel.dataset.headings!==signature){renderTocList(panel, headings, container);panel.dataset.headings=signature;}
     }
-
-
-
   }
-
-
-
-
-
-
-
   function toggleTocPanel() {
-
-
-
-    let panel = document.getElementById('ag-md-toc-panel');
-
-
-
+    const container = findMarkdownContainer();if(!container)return;
+    let panel = document.getElementById('ag-md-toc-popup');
     if (panel) {
-
-
-
       if (panel.style.display === 'none') {
-
-
-
         panel.style.display = 'flex';
-
-
-
         renderTocList(panel, findMarkdownHeadings(container), container);
-
-
-
       } else {
-
-
-
         panel.style.display = 'none';
-
-
-
       }
-
-
-
       return;
-
-
-
     }
-
-
-
-
-
-
-
-    const container = findMarkdownContainer();
-
-
-
-    if (!container) return;
-
-
-
-
-
-
-
     panel = document.createElement('div');
-
-
-
-    panel.id = 'ag-md-toc-panel';
-
-
-
+    panel.id = 'ag-md-toc-popup';
     panel.style.cssText = `
-
-
-
-      position: absolute;
-
-
-
-      top: 48px;
-
-
-
-      right: 24px;
-
-
-
-      width: 280px;
-
-
-
+      position: fixed;
+      top: 0;
+      right: 12px;
+      width: min(320px, calc(100vw - 24px));
       max-height: 480px;
-
-
-
       background: rgba(255, 255, 255, 0.96);
-
-
-
       backdrop-filter: blur(12px);
-
-
-
       -webkit-backdrop-filter: blur(12px);
-
-
-
       border: 1px solid rgba(0, 0, 0, 0.1);
-
-
-
       border-radius: 8px;
-
-
-
       box-shadow: 0 8px 28px rgba(60, 64, 67, 0.18);
-
-
-
       z-index: 101;
-
-
-
       display: flex;
-
-
-
       flex-direction: column;
-
-
-
       overflow: hidden;
-
-
-
       font-family: system-ui, -apple-system, sans-serif;
-
-
-
     `;
-
-
-
-
-
-
-
     panel.innerHTML = `
-
-
-
       <div style="height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 10px 0 14px;border-bottom:1px solid rgba(0,0,0,0.06);background:#f8f9fa;flex-shrink:0;">
-
-
-
         <span style="font-weight:600;color:#1f1f1f;font-size:12px;">📑 文档大纲</span>
-
-
-
         <button id="ag-md-toc-close" style="background:transparent;border:none;color:#5f6368;font-size:13px;cursor:pointer;padding:2px 6px;border-radius:4px;" title="关闭大纲">✖</button>
-
-
-
       </div>
-
-
-
       <div id="ag-md-toc-list" style="flex:1;overflow-y:auto;padding:8px 6px;display:flex;flex-direction:column;gap:2px;"></div>
-
-
-
     `;
-
-
-
-
-
-
-
     panel.querySelector('#ag-md-toc-close').onclick = () => {
-
-
-
       panel.style.display = 'none';
-
-
-
     };
-
-
-
-
-
-
-
-    container.appendChild(panel);
-
-
-
+    document.body.appendChild(panel);
+    const bounds=document.getElementById('ag-md-toc-pill')?.getBoundingClientRect();
+    panel.style.top=Math.min((bounds?.bottom||60)+6,innerHeight-120)+'px';panel.style.right=Math.max(12,innerWidth-(bounds?.right||innerWidth-12))+'px';panel.style.maxHeight=Math.max(100,Math.min(480,innerHeight-(bounds?.bottom||60)-24))+'px';
     _activeTocPanel = panel;
-
-
-
     renderTocList(panel, findMarkdownHeadings(container), container);
-
-
-
   }
-
-
-
-
-
-
-
   function renderTocList(panel, headings, container) {
-
-
-
     const list = panel.querySelector('#ag-md-toc-list');
-
-
-
     if (!list) return;
-
-
-
     list.innerHTML = '';
-
-
-
-
-
-
-
     headings.forEach(h => {
-
-
-
       const item = document.createElement('div');
-
-
-
       item.className = 'ag-md-toc-item';
-
-
-
       item.dataset.headingIdx = String(h.index);
-
-
-
       const indent = (h.level - 1) * 12 + 6;
-
-
-
       const prefix = h.level === 1 ? '#' : (h.level === 2 ? '##' : '###');
-
-
-
-
-
-
-
       item.style.cssText = `
-
-
-
         padding: 5px 8px 5px ${indent}px;
-
-
-
         color: #1f1f1f;
-
-
-
         font-size: 11.5px;
-
-
-
         line-height: 1.4;
-
-
-
         cursor: pointer;
-
-
-
         border-radius: 5px;
-
-
-
         display: flex;
-
-
-
         align-items: center;
-
-
-
         gap: 6px;
-
-
-
         transition: background 0.15s;
-
-
-
         text-decoration: none;
-
-
-
       `;
-
-
-
-
-
-
-
-      item.innerHTML = `
-
-
-
-        <span style="color:#1a73e8;font-size:10px;font-family:Consolas,monospace;font-weight:bold;flex-shrink:0;">${prefix}</span>
-
-
-
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${h.text}">${h.text}</span>
-
-
-
-      `;
-
-
-
-
-
-
-
+      const marker=document.createElement('span');marker.textContent=prefix;marker.style.cssText='color:#1a73e8;font-size:10px;flex-shrink:0';
+      const label=document.createElement('span');label.textContent=h.text;label.title=h.text;label.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap';item.append(marker,label);
       item.onmouseenter = () => {
-
-
-
         if (!item.classList.contains('active')) item.style.background = '#f1f3f4';
-
-
-
       };
-
-
-
       item.onmouseleave = () => {
-
-
-
         if (!item.classList.contains('active')) item.style.background = 'transparent';
-
-
-
       };
-
-
-
-
-
-
-
       item.onclick = () => {
-
-
-
         h.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-
-
         list.querySelectorAll('.ag-md-toc-item').forEach(it => {
-
-
-
           it.classList.remove('active');
-
-
-
           it.style.background = 'transparent';
-
-
-
           it.style.color = '#1f1f1f';
-
-
-
           it.style.fontWeight = 'normal';
-
-
-
         });
-
-
-
         item.classList.add('active');
-
-
-
         item.style.background = '#e8f0fe';
-
-
-
         item.style.color = '#1a73e8';
-
-
-
         item.style.fontWeight = '600';
-
-
-
       };
-
-
-
-
-
-
-
       list.appendChild(item);
-
-
-
     });
-
-
-
-
-
-
-
     // Start Scroll Spy
-
-
-
     const scrollEl = findScrollContainer(container || findMarkdownContainer());
-
-
-
+    detachScrollSpy();
     if (scrollEl) {
-
-
-
-      scrollEl.addEventListener('scroll', () => {
-
-
-
+      scrollElement=scrollEl;scrollHandler=() => {
         if (_scrollSpyTimer) return;
-
-
-
         _scrollSpyTimer = setTimeout(() => {
-
-
-
           _scrollSpyTimer = null;
-
-
-
           const sRect = scrollEl.getBoundingClientRect();
-
-
-
           let activeH = null;
-
-
-
           for (let i = headings.length - 1; i >= 0; i--) {
-
-
-
             const hRect = headings[i].element.getBoundingClientRect();
-
-
-
             if (hRect.top <= sRect.top + 80) {
-
-
-
               activeH = headings[i];
-
-
-
               break;
-
-
-
             }
-
-
-
           }
-
-
-
           if (activeH) {
-
-
-
             list.querySelectorAll('.ag-md-toc-item').forEach(it => {
-
-
-
               if (it.dataset.headingIdx === String(activeH.index)) {
-
-
-
                 it.classList.add('active');
-
-
-
                 it.style.background = '#e8f0fe';
-
-
-
                 it.style.color = '#1a73e8';
-
-
-
                 it.style.fontWeight = '600';
-
-
-
                 it.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-
-
-
               } else {
-
-
-
                 it.classList.remove('active');
-
-
-
                 it.style.background = 'transparent';
-
-
-
                 it.style.color = '#1f1f1f';
-
-
-
                 it.style.fontWeight = 'normal';
-
-
-
               }
-
-
-
             });
-
-
-
           }
-
-
-
         }, 100);
-
-
-
-      }, { passive: true });
-
-
-
+      };scrollEl.addEventListener('scroll',scrollHandler,{passive:true});
     }
-
-
-
   }
-
-
-
-
-
-
-
   function removeTocUI() {
-
-
-
+    detachScrollSpy();
     if (_activeTocPill) {
-
-
-
       _activeTocPill.remove();
-
-
-
       _activeTocPill = null;
-
-
-
     }
-
-
-
     if (_activeTocPanel) {
-
-
-
       _activeTocPanel.remove();
-
-
-
       _activeTocPanel = null;
-
-
-
     }
-
-
-
   }
-
-
-
-
-
-
-
-  setInterval(updateTocUI, 600);
-
-
-
-  window.addEventListener('popstate', () => setTimeout(updateTocUI, 50));
-
-
-
+  const tocTimer=setInterval(updateTocUI,600);
+  const onRoute=()=>updateTocUI();window.addEventListener('popstate',onRoute);
+  window.__antigravityMdTocCleanup=()=>{clearInterval(tocTimer);window.removeEventListener('popstate',onRoute);removeTocUI();layoutStyle.remove();delete window.__antigravityMdTocInstalled;delete window.__antigravityMdTocCleanup;};
   updateTocUI();
-
-
-
 })();
-
-
-
 // --- Quote Shortcut Enhancer (Ctrl+L Alias & Glyph Clarity) ---
 
 (() => {

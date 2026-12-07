@@ -1,0 +1,12 @@
+import {readFile,mkdir,writeFile,rename,unlink} from 'node:fs/promises';
+import {join,dirname} from 'node:path';import {homedir} from 'node:os';import {randomUUID} from 'node:crypto';
+export const defaults=Object.freeze({defaultPdfReader:'native',toolbarDensity:'compact',theme:'system',showTranslation:true,showFileLocator:true});
+const path=()=>join(homedir(),'.gemini','config','antigravity-core-fixes-reader.json');
+export function validateSettings(input){if(!input||typeof input!=='object'||Array.isArray(input))throw Error('设置格式无效');const result={};for(const [key,value] of Object.entries(input)){if(!Object.hasOwn(defaults,key))throw Error('未知设置');if(key==='defaultPdfReader'&&!['native','enhanced'].includes(value)||key==='toolbarDensity'&&!['compact','comfortable'].includes(value)||key==='theme'&&!['system','light','dark'].includes(value)||['showTranslation','showFileLocator'].includes(key)&&typeof value!=='boolean')throw Error('设置值无效');result[key]=value;}return result;}
+export async function readReaderSettings(file=path()){try{return {...defaults,...validateSettings(JSON.parse(await readFile(file,'utf8')))};}catch(error){if(error.code==='ENOENT')return {...defaults};throw Error('无法读取阅读器设置。');}}
+let writes=Promise.resolve();
+export function saveReaderSettings(input,file=path()){const patch=validateSettings(input);const task=writes.catch(()=>{}).then(async()=>{const settings={...await readReaderSettings(file),...patch},temporary=file+'.'+randomUUID()+'.tmp';await mkdir(dirname(file),{recursive:true});try{await writeFile(temporary,JSON.stringify(settings,null,2)+'\n',{mode:0o600});await rename(temporary,file);}finally{await unlink(temporary).catch(()=>{});}return settings;});writes=task;return task;}
+const commands=new Map(),activePdfs=new Map();
+export function rememberActivePdf(id,path){activePdfs.set(id,path);while(activePdfs.size>64)activePdfs.delete(activePdfs.keys().next().value);}
+export function readerCommand(id,request){if(!['native','locate'].includes(request?.action)||typeof request.path!=='string'||request.path.length>8192||request.path.includes('\0')||!(/^(?:[a-z]:[\\/]|\/)/i.test(request.path)))throw Error('阅读器操作无效');commands.set(id,request);while(commands.size>64)commands.delete(commands.keys().next().value);return {queued:true};}
+export async function readerIntegrationState(id){const settings=await readReaderSettings(),command=commands.get(id);commands.delete(id);return {settings,command,activePdf:activePdfs.get(id)};}

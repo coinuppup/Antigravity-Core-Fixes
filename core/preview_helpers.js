@@ -17,6 +17,16 @@
     } else if (/^[a-z][\w+.-]*:/i.test(value) && !/^[a-z]:[\\/]/i.test(value)) return null;
     return /^[a-z]:[\\/]/i.test(value) ? value.replace(/\//g,'\\') : value.startsWith('/') ? value : null;
   }
+  function resolveLocalFileLink(href,base){
+    if(typeof href!=='string'||!href||href.startsWith('#')||!base)return null;
+    if(/^[a-z][\w+.-]*:/i.test(href)&&!/^file:/i.test(href)&&!/^[a-z]:[\\/]/i.test(href))return null;
+    const fileURI=value=>{if(/^file:/i.test(value))return value;value=value.replaceAll('\\','/');if(value.startsWith('//')){const parts=value.slice(2).split('/');return 'file://'+parts.shift()+'/'+parts.map(encodeURIComponent).join('/');}return 'file://'+(/^[a-z]:/i.test(value)?'/':'')+value.split('/').map(encodeURIComponent).join('/');};
+    try{const target=new URL(/^[a-z]:[\\/]/i.test(href)?fileURI(href):href.replaceAll('\\','/'),fileURI(base));if(target.protocol!=='file:')return null;
+      let path=decodeURIComponent(target.pathname);if(!/\.(?:md|markdown|pdf|png|jpe?g|gif|webp|bmp|ico|avif|svg|tiff?|docx?|pptx?|xlsx?|xlsm|ods|csv|tsv|txt|log|json|ya?ml|toml|ini|xml|html?|py|js|ts|css|tex|bib|ris|zip|7z)$/i.test(path))return null;
+      if(target.hostname&&target.hostname!=='localhost')path='//'+target.hostname+path;else if(/^\/[a-z]:\//i.test(path))path=path.slice(1);
+      return {path,hash:target.hash,uri:target.href};
+    }catch{return null;}
+  }
   function normalizeImageRotation(deg) {
     if (!Number.isFinite(deg)) return 0;
     const mod=((Math.round(deg/90)*90)%360+360)%360;
@@ -52,5 +62,5 @@
       return {type:'meta',text};
     });
   }
-  window.__agcfPreviewHelpers=Object.freeze({diffLines,normalizePath,basename:p=>String(p).split(/[/\\]/).pop(),tableCoordinates,extension:p=>(String(p).match(/\.([^./\\]+)$/)?.[1]||'').toLowerCase(),computeImageDisplayMetrics});
+  window.__agcfPreviewHelpers=Object.freeze({resolveLocalFileLink,diffLines,normalizePath,basename:p=>String(p).split(/[/\\]/).pop(),tableCoordinates,extension:p=>(String(p).match(/\.([^./\\]+)$/)?.[1]||'').toLowerCase(),computeImageDisplayMetrics});
 })();

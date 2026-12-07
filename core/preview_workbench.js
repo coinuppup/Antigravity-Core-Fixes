@@ -28,7 +28,7 @@
       @media(prefers-color-scheme:dark){:host{--diff-add-bg:#163c27;--diff-del-bg:#4a2026;--diff-add-fg:#aff5b4;--diff-del-fg:#ffdcd7}}
       @media(forced-colors:active){.diff-line.add{border-left:3px solid LinkText}.diff-line.del{border-left:3px dashed CanvasText}}
       @media(max-width:640px){.split{grid-template-columns:1fr;grid-template-rows:35% 65%}.toolbar{gap:4px;padding:6px}header,.tools{padding:6px}.path{width:100%}.tools button{padding:5px}.grid td,.grid th{min-width:60px}}
-      :host([data-embedded]){display:block;height:100vh} :host([data-embedded]) dialog{position:static;display:block;margin:0;width:100%;height:100%;border:0;border-radius:0;box-shadow:none} :host([data-embedded]) header{display:none}:host([data-embedded]) .toolbar{gap:5px} :host([data-embedded]) .split{grid-template-columns:minmax(150px,28%) minmax(0,1fr)} @media(max-width:760px){:host([data-embedded]) .split{grid-template-columns:1fr;grid-template-rows:minmax(150px,32%) minmax(0,1fr)}}
+      :host([data-pdf-active]) .toolbar,:host([data-pdf-active]) .status{display:none}:host([data-embedded]){display:block;height:100vh} :host([data-embedded]) dialog{position:static;display:block;margin:0;width:100%;height:100%;border:0;border-radius:0;box-shadow:none} :host([data-embedded]) header{display:none}:host([data-embedded]) .toolbar{gap:5px} :host([data-embedded]) .split{grid-template-columns:minmax(150px,28%) minmax(0,1fr)} @media(max-width:760px){:host([data-embedded]) .split{grid-template-columns:1fr;grid-template-rows:minmax(150px,32%) minmax(0,1fr)}}
     `;root.append(style);
     dialog=el('dialog',undefined,{'aria-label':'Core Fixes 文件与 Git 查看器'});
     const layout=el('div',undefined,{class:'layout'}),header=el('header');
@@ -55,8 +55,9 @@
   function show(view,path){if(disposed)return;if(!embedded&&api.preparePanel&&document.querySelector('[data-testid="side-panel-new-tab-button"]')){void openNativePanel(view,path);return;}ensure();previousFocus=document.activeElement;pdfOnly=view==='pdf'||embedded&&/\/pdf\/?$/.test(location.pathname);pathInput.placeholder=pdfOnly?'选择 PDF 文件，或输入目录后选择 PDF':'输入本地文件或仓库绝对路径';mode=view==='pdf'?'file':view;modeInput.value=mode;if(!dialog.open){if(embedded)dialog.show();else dialog.showModal();}pathInput.value=path||'';void load(path);}
   let launching=false,pendingLaunch=null;
   async function openNativePanel(view,path){
+    if(view==='pdf')window.__agcfRequestedPdfPath=path;
     if(launching){pendingLaunch={view,path};return;}launching=true;
-    const title=view==='git'?'Git 记录 · Core Fixes':view==='pdf'?'PDF 阅读与标注 · Core Fixes':'文件预览 · Core Fixes';
+    const title='Core Fixes';
     try{
       const conversationId=(location.pathname.match(/\/c\/([^/]+)/)||[])[1]||'';
       await api.preparePanel({mode:view,path,conversationId});
@@ -70,7 +71,7 @@
         const candidates=[...document.querySelectorAll('[role="menuitem"],[role="option"],button,a,[role="button"]')];
         const entry=candidates.find(node=>node.matches('[data-testid="plugins-submenu-item"],[role="menuitem"],[role="option"]') && node.textContent.trim()===title && node.getBoundingClientRect().width>0 && !node.closest('.ag-floating-files,[data-agcf-workbench]'));
         if(entry){entry.click();found=true;break;}
-        const plugins=candidates.find(node=>['Plugins','插件'].includes(node.textContent.trim()) && node.getBoundingClientRect().width>0 && !node.closest('.ag-floating-files,[data-agcf-workbench]'));
+        const plugins=candidates.find(node=>node.matches('[data-testid="new-tab-card-extensions"]') && node.getBoundingClientRect().width>0) || candidates.find(node=>node.matches('[role="menuitem"]') && ['Plugins','插件'].includes(node.textContent.trim()) && node.getBoundingClientRect().width>0 && !node.closest('.ag-floating-files,[data-agcf-workbench]'));
         if(plugins&&!requestedPlugins){requestedPlugins=true;plugins.click();}
         await new Promise(resolve=>setTimeout(resolve,100));
       }
@@ -95,9 +96,9 @@
       if(info.kind==='pdf'){
         if(!embedded){content.append(el('p','PDF 阅读与标注通过右侧插件标签提供。'),button('打开 PDF 标注标签',()=>openNativePanel('pdf',info.path)));return;}
         const viewer=el('iframe',undefined,{'data-pdf':'',title:'PDF.js 阅读与标注',src:'/pdfjs/web/viewer.html?file=&localPath='+encodeURIComponent(info.path),style:'width:100%;height:100%;border:0;display:block',allow:'clipboard-write'});
-        window.__agcfLastPdfPath=info.path;void api.rememberPdf?.(info.path).catch(()=>{});
+        host.setAttribute('data-pdf-active','');window.__agcfLastPdfPath=info.path;void api.rememberPdf?.(info.path).catch(()=>{});
         content.style.overflow='hidden';status.setAttribute('data-pdf','');status.title=info.path;content.append(viewer);say('PDF.js · '+info.name);
-        cleanup=()=>{delete window.__agcfLastPdfPath;content.style.overflow='';status.removeAttribute('data-pdf');status.removeAttribute('title');viewer.remove();};return;
+        cleanup=()=>{host.removeAttribute('data-pdf-active');delete window.__agcfLastPdfPath;content.style.overflow='';status.removeAttribute('data-pdf');status.removeAttribute('title');viewer.remove();};return;
       }
       if(info.kind==='native'){content.append(el('p','Markdown 使用官方原生查看器，保留原生标注与评论。'),button('在原生标签中打开',()=>nativeOpen(info.path)));return;}
       if(info.kind==='image'){await imageView(info,token);return;}
@@ -275,6 +276,6 @@
     branch.onchange=()=>{chosen=branch.value;skip=0;void commits();};filter.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();skip=0;void commits();}};
     tools.append(branch,filter,button('筛选',()=>{skip=0;void commits();}),button('未暂存差异',()=>working(false)),button('已暂存差异',()=>working(true)));split.append(list,detail);const wrap=el('div',undefined,{class:'fill'});wrap.append(tools,split);content.append(wrap);await commits();
   }
-  window.__agcfWorkbench=Object.freeze({openPdf:path=>show('pdf',path),openFile:path=>show(/\.pdf$/i.test(path||'')?'pdf':'file',path),openGit:path=>show('git',path),isOpen:()=>!!dialog?.open});
+  window.__agcfWorkbench=Object.freeze({openPdf:path=>show('pdf',path),openFile:path=>show(/\.pdf$/i.test(path||'')?'pdf':'file',path),openGit:path=>show('git',path),isOpen:()=>!!dialog?.open,getPath:()=>lastFile,isDirty:()=>!!content?.querySelector('iframe[data-pdf]')?.contentWindow?.__agcfPdf?.isDirty()});
   window.__agcfWorkbenchCleanup=()=>{disposed=true;strip();dialog?.close();host?.remove();host=null;delete window.__agcfWorkbench;delete window.__agcfWorkbenchCleanup;};
 })();

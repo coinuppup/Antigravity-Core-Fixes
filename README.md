@@ -148,7 +148,7 @@ PDF 标签收到目录时会显示明确的 **选择 PDF 文件** 页面，仅�
 
 ### Mac / Windows 代理启动（2026-12-04）
 
-仓库的 `Mac 启动增强.command`、`Windows 启动增强.bat` 统一执行 `restart --client-proxy --auto-clash`。桌面的“启动Antigravity增强.command”是指向仓库 Mac 入口的软链接，单独的节点筛选脚本保持独立，不参与启动。没有客户端副本或桌面脚本副本。
+仓库的 `Mac 启动增强.command`、`Windows 启动增强.bat` 先执行 `install` 更新用户级插件（Windows 安装副本也会同步），成功后统一执行 `restart --client-proxy --auto-clash`。桌面的“启动Antigravity增强.command”是指向仓库 Mac 入口的软链接，单独的节点筛选脚本保持独立，不参与启动。没有客户端副本或桌面脚本副本。
 
 日常只开启并连接一个代理客户端即可：
 
@@ -179,3 +179,7 @@ Windows 使用 `py -3` 替代 `python3`。需要明确沿用系统代理而非�
 
 
 关闭自动回退、保持手动选择模式时，使用 `python3 scripts/manage_panel.py restart --client-proxy`（不带 `--auto-clash`）。回退状态与日志保存在本仓库 `.local/proxy-fallback.json` 和 `.local/proxy-fallback.log`，不提交 Git；其中只记录会话标记、进程、代理和状态，不保存请求正文或凭据。自动重启会请求正常退出，保存提示未处理时停止，不强制结束进程。
+
+### 2026-12 文件导航与阅读器
+
+Core Fixes 使用一个插件标签，内部切换文件、PDF、Git 与设置。常见本地文件链接会先核验真实路径，再恢复单/双重编码；左键记录阅读历史，中键与 Ctrl/Command 点击保留新标签意图。文件路径栏提供后退/前进，大纲不再覆盖工具栏。配置、翻译与已知边界见 [阅读器说明](docs/ux/20261207-pdf-enhancements.md)；代码审查结果见 [审查记录](docs/validation/20261208-file-navigation-review.md)。

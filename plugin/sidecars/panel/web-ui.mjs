@@ -1,3 +1,4 @@
+import {readReaderSettings,saveReaderSettings,readerCommand,rememberActivePdf} from './reader-settings.mjs';
 /* Official Sidecar SDK views. No client bundle writes or native DOM ownership. */
 import {readFile} from 'node:fs/promises';
 import {resourceURL} from './resources.mjs';
@@ -5,7 +6,7 @@ import {dispatch} from './files.mjs';
 import {localFilePath} from './preview-files.mjs';
 import {registerPdfViewer} from './pdf-viewer.mjs';
 const panelMode=value=>['git','pdf'].includes(value)?value:'file';
-const contexts=new Map();
+const contexts=new Map(),latestContexts=new Map();
 let revision=0;
 const assets=new Set(['xlsx.full.min.js','jszip.min.js','docx-preview.min.js','PptxViewJS.min.js','chart.umd.min.js']);
 const methods=new Set(['inspectFile','gitRead','readDirEntries','readFileText','readFileBytes','listNavigationRoots','revealInExplorer']);
@@ -13,13 +14,18 @@ export function preparePanel(input={}){
   const mode=panelMode(input.mode);
   const id=typeof input.conversationId==='string'?input.conversationId:'';
   const key=id+':'+mode, value={mode,path:localFilePath(input.path),created:Date.now(),revision:++revision};
-  contexts.delete(key);contexts.set(key,value);while(contexts.size>64)contexts.delete(contexts.keys().next().value);
+  contexts.delete(key);contexts.set(key,value);latestContexts.set(id,value);while(latestContexts.size>64)latestContexts.delete(latestContexts.keys().next().value);while(contexts.size>64)contexts.delete(contexts.keys().next().value);
   return {ready:true};
 }
 export async function panelRpc({method,args=[],conversationId,mode}={}){
+  if(method==='readerSettings')return readReaderSettings();
+  if(method==='saveReaderSettings')return saveReaderSettings(args[0]);
+  if(method==='readerAction')return readerCommand(conversationId||'',args[0]);
+  if(method==='latestContext'){const value=latestContexts.get(conversationId||'');return value&&Date.now()-value.created<30*60*1000?value:null;}
   if(method==='rememberPdf'){
     if(!Array.isArray(args)||args.length!==1)throw Error('请选择 PDF 文件。');
     const info=await dispatch('inspectFile',args);if(info.kind!=='pdf')throw Error('请选择 PDF 文件。');
+    rememberActivePdf(typeof conversationId==='string'?conversationId:'',info.path);
     const key=(typeof conversationId==='string'?conversationId:'')+':pdf';const previous=contexts.get(key);
     // In-view navigation remembers the path without issuing an external reopen.
     contexts.set(key,{mode:'pdf',path:info.path,created:Date.now(),revision:previous?.revision||0});while(contexts.size>64)contexts.delete(contexts.keys().next().value);return {remembered:true};
@@ -35,7 +41,7 @@ export async function panelRpc({method,args=[],conversationId,mode}={}){
   if(!methods.has(method)||!Array.isArray(args)||args.length>4)throw Error('未知只读操作。');
   return dispatch(method,args);
 }
-export function panelHtml(){return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Core Fixes</title><style>:root{color-scheme:light dark;--background:#fff;--foreground:#202124;--border:#dadce0;--secondary:#f1f3f4;--ring:#2563eb}html,body{margin:0;height:100%;font:13px system-ui}#loading{padding:16px}@media(prefers-color-scheme:dark){:root{--background:#202124;--foreground:#e8eaed;--border:#5f6368;--secondary:#303134}}body{background:var(--background);color:var(--foreground)}</style></head><body><div id="loading" role="status">正在加载 Core Fixes…</div><script src="/preload.js"></script><script src="/bootstrap.js"></script><script src="/core/preview_helpers.js"></script><script src="/core/office_router.js"></script><script src="/core/preview_workbench.js"></script><script src="/start.js"></script></body></html>`;}
+export function panelHtml(){return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Core Fixes</title><style>:root{color-scheme:light dark;--background:#fff;--foreground:#202124;--border:#dadce0;--secondary:#f1f3f4;--ring:#2563eb}html,body{margin:0;height:100%;font:13px system-ui}#loading{padding:16px}@media(prefers-color-scheme:dark){:root{--background:#202124;--foreground:#e8eaed;--border:#5f6368;--secondary:#303134}}:root[data-theme=light]{--background:#fff;--foreground:#202124;--border:#dadce0;--secondary:#f1f3f4}:root[data-theme=dark]{--background:#202124;--foreground:#e8eaed;--border:#5f6368;--secondary:#303134}body{background:var(--background);color:var(--foreground)}#agcf-shell{height:36px;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid var(--border);box-sizing:border-box;background:var(--background)}#agcf-shell strong{font-size:12px;margin-right:auto}#agcf-shell button{font:12px system-ui;border:0;background:transparent;color:inherit;border-radius:5px;padding:5px 8px;cursor:pointer}#agcf-shell button[aria-pressed=true]{background:var(--secondary)}[data-agcf-workbench][data-embedded]{height:calc(100vh - 36px)!important}#agcf-settings{position:absolute;inset:36px 0 0;padding:24px;overflow:auto;background:var(--background);z-index:3000}#agcf-settings[hidden]{display:none}#agcf-settings h2{font-size:18px;margin:0 0 8px}#agcf-settings>p{color:var(--foreground);opacity:.75;font-size:12px;margin-bottom:24px}#agcf-settings label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--border);font-size:13px;max-width:620px}#agcf-settings select{padding:6px;border:1px solid var(--border);border-radius:5px;background:var(--background);color:inherit}#agcf-settings input[type=checkbox]{accent-color:var(--ring)}#agcf-location{position:absolute;right:0;top:36px;bottom:0;width:min(300px,45vw);box-sizing:border-box;background:var(--background);border-left:1px solid var(--border);display:flex;flex-direction:column;z-index:2000;font-size:12px}#agcf-location[hidden]{display:none}#agcf-location header{display:flex;gap:8px;align-items:center;padding:10px;border-bottom:1px solid var(--border)}#agcf-location header strong{flex:1}#agcf-location header button{border:0;background:transparent;color:inherit;cursor:pointer}#agcf-location-path{padding:10px;overflow-wrap:anywhere;color:var(--foreground);opacity:.75}#agcf-location-list{overflow:auto;flex:1;padding:4px}#agcf-location-list button{display:block;text-align:left;width:100%;border:0;border-radius:4px;background:transparent;color:inherit;font:12px system-ui;padding:7px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}#agcf-location-list button[aria-current=true]{background:var(--secondary);outline:1px solid var(--ring);outline-offset:-1px}body[data-location-open] [data-agcf-workbench][data-embedded]{width:calc(100% - min(300px,45vw))}button:focus-visible,select:focus-visible{outline:2px solid var(--ring);outline-offset:2px}</style></head><body><div id="loading" role="status">正在加载 Core Fixes…</div><script src="/preload.js"></script><script src="/bootstrap.js"></script><script src="/core/preview_helpers.js"></script><script src="/core/office_router.js"></script><script src="/core/preview_workbench.js"></script><script src="/start.js"></script><script src="/shell.js"></script></body></html>`;}
 export const bootstrapSource=String.raw`(()=>{
   window.__agcfEmbedded=true;
   const rpc=async(method,args=[])=>{const response=await window.sidecar.fetch('/rpc',{method:'POST',body:JSON.stringify({method,args,conversationId:window.sidecar.conversationId||''})});const out=await response.json();if(!response.ok||out.error)throw Error(out.error||'插件请求失败');return out.value;};
@@ -54,19 +60,41 @@ export const startSource=String.raw`(async()=>{
   const observer=new IntersectionObserver(entries=>{active=entries.some(entry=>entry.isIntersecting);if(active)ready();});observer.observe(document.documentElement);
   try{
     await visible;
-    const route=location.pathname.replace(/\/+$/,'');const mode=route.endsWith('/git')?'git':route.endsWith('/pdf')?'pdf':'file';
-    async function context(){const response=await window.sidecar.fetch('/rpc',{method:'POST',body:JSON.stringify({method:'context',mode,conversationId:window.sidecar.conversationId||''})});if(!response.ok)throw Error('上下文读取失败');return (await response.json()).value;}
-    const initial=await context();let revision=initial?.revision||0;
+    const route=location.pathname.replace(/\/+$/,'');let mode=route.endsWith('/git')?'git':route.endsWith('/pdf')?'pdf':'file';const unified=route==='';
+    async function context(){const response=await window.sidecar.fetch('/rpc',{method:'POST',body:JSON.stringify({method:unified?'latestContext':'context',mode,conversationId:window.sidecar.conversationId||''})});if(!response.ok)throw Error('上下文读取失败');return (await response.json()).value;}
+    const initial=await context();if(unified&&initial)mode=initial.mode;let revision=initial?.revision||0;
     const query=new URL(location.href).searchParams;
     let path=query.get('path')||initial?.path;
     if(!path){const uris=await window.sidecar.getWorkspaceUris();path=uris?.[0];}
     if(!path){const roots=await window.antigravityFS.listNavigationRoots();path=roots.projects[0]?.folders[0]?.path||roots.home;}
     document.getElementById('loading')?.remove();
-    const open=path=>{if(mode==='git')window.__agcfWorkbench.openGit(path);else if(mode==='pdf')window.__agcfWorkbench.openPdf(path);else window.__agcfWorkbench.openFile(path);};open(path);
+    const open=path=>{window.__agcfSetSection?.(mode);if(mode==='git')window.__agcfWorkbench.openGit(path);else if(mode==='pdf')window.__agcfWorkbench.openPdf(path);else window.__agcfWorkbench.openFile(path);};open(path);
     let checking=false;
-    const timer=setInterval(async()=>{if(!active||document.hidden||checking)return;checking=true;try{const latest=await context();if(latest&&latest.revision!==revision){revision=latest.revision;if(mode!=='pdf'||window.__agcfLastPdfPath!==latest.path)open(latest.path);}}catch{}finally{checking=false;}},1500);
+    const timer=setInterval(async()=>{if(!active||document.hidden||checking)return;checking=true;try{const latest=await context();if(latest&&latest.revision!==revision){revision=latest.revision;if(unified)mode=latest.mode;document.getElementById('agcf-settings')?.setAttribute('hidden','');if(mode!=='pdf'||window.__agcfLastPdfPath!==latest.path)open(latest.path);}}catch{}finally{checking=false;}},1500);
     window.addEventListener('pagehide',()=>{clearInterval(timer);observer.disconnect();window.__agcfWorkbenchCleanup?.();},{once:true});
   }catch(error){document.getElementById('loading').textContent='无法加载：'+error.message+'。请关闭并重新打开此标签。';}
+})();`;
+export const shellSource=String.raw`(()=>{
+ const nav=document.createElement('nav');nav.id='agcf-shell';nav.setAttribute('aria-label','Core Fixes 功能');nav.innerHTML='<strong>Core Fixes</strong><button data-section="file">文件</button><button data-section="pdf">PDF</button><button data-section="git">Git</button><button data-section="settings">设置</button>';document.body.prepend(nav);
+ const settings=document.createElement('section');settings.id='agcf-settings';settings.hidden=true;settings.innerHTML='<h2>阅读与预览设置</h2><p>选择默认阅读方式与界面布局。设置自动保存，切换文件和重新启动后继续生效。</p><label>默认 PDF 阅读器<select data-setting="defaultPdfReader"><option value="native">原生阅读器</option><option value="enhanced">增强阅读器（标注与翻译）</option></select></label><label>工具栏密度<select data-setting="toolbarDensity"><option value="compact">紧凑</option><option value="comfortable">舒适</option></select></label><label>外观<select data-setting="theme"><option value="system">跟随系统</option><option value="light">亮色</option><option value="dark">暗色</option></select></label><label>显示选区翻译按钮<input type="checkbox" data-setting="showTranslation"></label><label>显示文件定位按钮<input type="checkbox" data-setting="showFileLocator"></label><p role="status" id="agcf-settings-status"></p>';document.body.append(settings);
+ window.__agcfSetSection=section=>{for(const button of nav.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.section===section));};
+ const rpc=(method,args=[])=>window.__agcfPanelRpc(method,args);
+ const locationPanel=document.createElement('aside');locationPanel.id='agcf-location';locationPanel.hidden=true;locationPanel.setAttribute('aria-label','当前文件位置');locationPanel.innerHTML='<header><strong>文件位置</strong><button type="button" aria-label="收起文件位置">关闭</button></header><div id="agcf-location-path"></div><div id="agcf-location-list" role="list"></div>';document.body.append(locationPanel);
+ locationPanel.querySelector('header button').onclick=()=>{locationPanel.hidden=true;delete document.body.dataset.locationOpen;};
+ let locationRequest=0;
+ window.__agcfLocateInPanel=async path=>{
+  const request=++locationRequest;locationPanel.hidden=false;document.body.dataset.locationOpen='';
+  const directory=path.replace(/[\\/][^\\/]+$/,'')||'/',list=locationPanel.querySelector('#agcf-location-list');locationPanel.querySelector('#agcf-location-path').textContent=directory;list.textContent='正在定位…';
+  try{const entries=await window.antigravityFS.readDirEntries(directory);if(request!==locationRequest)return;list.replaceChildren();let target;
+   for(const entry of entries){const button=document.createElement('button');button.type='button';button.textContent=entry.name+(entry.isDirectory?'/':'');button.title=entry.path;button.setAttribute('role','listitem');if(entry.path===path){button.setAttribute('aria-current','true');target=button;}
+    button.onclick=()=>{if(entry.isDirectory){void window.__agcfLocateInPanel(entry.path+'/');return;}if(/\.pdf$/i.test(entry.path))window.__agcfWorkbench.openPdf(entry.path);else window.__agcfWorkbench.openFile(entry.path);};list.append(button);
+   }if(target){requestAnimationFrame(()=>{target.scrollIntoView({block:'center'});target.focus({preventScroll:true});});}else if(!entries.length)list.textContent='此目录为空。';
+  }catch(error){if(request===locationRequest)list.textContent='定位失败：'+error.message;}
+ };
+
+ async function refresh(){const value=await rpc('readerSettings');for(const control of settings.querySelectorAll('[data-setting]')){if(control.type==='checkbox')control.checked=value[control.dataset.setting];else control.value=value[control.dataset.setting];}document.documentElement.style.colorScheme=value.theme==='system'?'light dark':value.theme;document.documentElement.dataset.theme=value.theme;}
+ nav.onclick=async event=>{const section=event.target.closest('button')?.dataset.section;if(!section)return;if(section==='settings'){settings.hidden=false;window.__agcfSetSection(section);try{await refresh();}catch(error){settings.querySelector('[role=status]').textContent=error.message;}return;}settings.hidden=true;window.__agcfSetSection(section);const path=window.__agcfWorkbench?.getPath()||'';if(section==='git')window.__agcfWorkbench.openGit(path);else if(section==='pdf')window.__agcfWorkbench.openPdf(path);else window.__agcfWorkbench.openFile(path);};
+ settings.onchange=async event=>{const control=event.target;if(!control.dataset.setting)return;control.disabled=true;try{await rpc('saveReaderSettings',[{[control.dataset.setting]:control.type==='checkbox'?control.checked:control.value}]);settings.querySelector('[role=status]').textContent='已保存';await refresh();}catch(error){settings.querySelector('[role=status]').textContent=error.message;}finally{control.disabled=false;}};
 })();`;
 export async function startWebUi({sdk}={}){
   if(!sdk && !process.env.ANTIGRAVITY_SIDECAR_WEB_PORT)return null;
@@ -74,6 +102,7 @@ export async function startWebUi({sdk}={}){
   const app=new SidecarApp();
   for(const route of ['/','/files','/git','/pdf'])app.page(route,panelHtml);
   const javascript=source=>new Response(source,{contentType:'application/javascript',headers:{'Cache-Control':'no-store'}});
+  app.page('/shell.js',()=>javascript(shellSource));
   app.page('/bootstrap.js',()=>javascript(bootstrapSource));app.page('/start.js',()=>javascript(startSource));
   for(const name of ['preview_helpers.js','office_router.js','preview_workbench.js'])app.page('/core/'+name,async()=>javascript(await readFile(resourceURL('core/'+name),'utf8')));
   for(const name of assets)app.page('/assets/'+name,async()=>javascript(await readFile(resourceURL('assets/'+name),'utf8')));

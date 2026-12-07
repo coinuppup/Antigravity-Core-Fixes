@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { basename, extname, isAbsolute, join, normalize, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import navigation from '../../runtime/navigation.cjs';
-import { inspectFile } from './preview-files.mjs';
+import { inspectFile,localFilePath } from './preview-files.mjs';
 import { gitRead } from './git-reader.mjs';
 
 const maxBytes = 25 * 1024 * 1024;
@@ -74,6 +74,7 @@ async function readPreview(value, text = false) {
 
 const operations = {
   inspectFile,
+  resolveLinkPath:async value=>{const path=await realpath(localFilePath(value));const info=await stat(path);if(!info.isFile())throw Error("目标不是普通文件");return {path,kind:"file"};},
   gitRead,
   chooseNavigationFolder: () => {
     if(!folderPicker)folderPicker=chooseNavigationFolder().finally(()=>{folderPicker=null;});

@@ -1,3 +1,4 @@
+import {readReaderSettings,readerIntegrationState} from './reader-settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -45,7 +46,10 @@ function rendererBridge(name, origin) {
   }
   const api = Object.freeze({
     preparePanel: request => call('preparePanel', request),
+    getReaderSettings: () => call('getReaderSettings'),
+    readerIntegrationState: id => call('readerIntegrationState',id),
     inspectFile: path => call('inspectFile', path),
+    resolveLinkPath: path => call('resolveLinkPath', path),
     gitRead: request => call('gitRead', request),
     listNavigationRoots: () => call('listNavigationRoots'),
     chooseNavigationFolder: () => call('chooseNavigationFolder'),
@@ -83,7 +87,7 @@ function rendererBridge(name, origin) {
       else request.resolve(value);
     },
     dispose() {
-      for (const cleanup of ['__agcfWorkbenchCleanup', '__agCrossProjectTreeCleanup', '__antigravityOfficeRouterCleanup', '__antigravityChatEnhancerCleanup']) {
+      for (const cleanup of ['__agcfPdfIntegrationCleanup','__agcfWorkbenchCleanup', '__agCrossProjectTreeCleanup', '__antigravityOfficeRouterCleanup', '__antigravityChatEnhancerCleanup']) {
         try { window[cleanup]?.(); } catch {}
       }
       for (const request of pending.values()) {
@@ -131,6 +135,8 @@ async function handleCall(session, event) {
       const source = await readFile(resourceURL('assets/' + asset), 'utf8');
       await evaluate(session, current, source + '\n;void 0;');
       }
+    } else if(request.method === 'getReaderSettings') { value=await readReaderSettings();
+    } else if(request.method === 'readerIntegrationState') { value=await readerIntegrationState(request.args[0]||'');
     } else if(request.method === 'preparePanel') {
       if(!webUi)throw Error('原生插件视图尚未启动，请刷新插件列表。');
       value=preparePanel(request.args[0]);

@@ -65,7 +65,24 @@
   const refreshButton = document.createElement('button'); refreshButton.type='button'; refreshButton.textContent='刷新';
   refreshButton.onclick=()=>{directoryCache.clear();if(selected)select(selected.path,selected.name);};
   const pdfButton=document.createElement('button');pdfButton.type='button';pdfButton.textContent='PDF 标注';pdfButton.onclick=()=>{const active=window.__antigravityActiveFilePath?.();window.__agcfWorkbench?.openPdf(/\.pdf$/i.test(active||'')?active:lastOpenedPdf||selected?.path||navigation.home);};
-  actions.append(preview,historyButton,pdfButton,refreshButton); panel.prepend(actions);
+  const locateButton=document.createElement('button');locateButton.type='button';locateButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="5"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg>';locateButton.title='定位当前文件';locateButton.setAttribute('aria-label',locateButton.title);
+  locateButton.onclick=async()=>{
+    const path=window.__antigravityActiveFilePath?.();
+    if(!path){hint.textContent='未能识别当前文件，请先激活文件标签。';return;}
+    searchInput.value='';setMenuOpen(false);setOpen(true);
+    const dir=parentPath(path);selected={path:dir,name:folderName(dir)};syncVisibility();
+    const token=++generation;tree.replaceChildren();hint.textContent='正在定位…';
+    try{const entries=await readDirectory(dir);if(disposed||token!==generation)return;
+      const entry=entries.find(item=>item.path===path);if(!entry){hint.textContent='当前目录中未找到该文件。';return;}
+      // Put the target first, including files beyond the first paged batch.
+      const sorted=[entry,...entries.filter(item=>item.path!==path)];
+      directoryCache.set(dir,{created:Date.now(),pending:false,promise:Promise.resolve(sorted)});
+      await children(tree,dir,token);if(disposed||token!==generation)return;
+      const target=[...tree.querySelectorAll('[data-path]')].find(item=>item.getAttribute('data-path')===path);if(!target)return;target.setAttribute('aria-selected','true');target.style.background='var(--secondary)';
+      target.scrollIntoView({block:'center'});target.focus({preventScroll:true});hint.textContent='已定位：'+entry.name;
+    }catch(error){hint.textContent='定位失败：'+error.message;}
+  };
+  actions.append(preview,historyButton,pdfButton,locateButton,refreshButton); panel.prepend(actions);
   const locationButton = panel.querySelector('.ag-nav-location');
   const upButton = panel.querySelector('.ag-nav-up');
   const addButton=document.createElement('button');addButton.type='button';addButton.className='ag-nav-add';addButton.title='添加文件夹';addButton.setAttribute('aria-label',addButton.title);
@@ -236,8 +253,8 @@
     // requests the plugin viewer. Own this row click so it cannot reopen a
     // different native tab through a bubbling file-link handler.
     const originalClick=button.onclick;
-    button.onclick=event=>{event.preventDefault();event.stopPropagation();if(event.shiftKey){window.__agcfWorkbench?.openFile(filePath);}else originalClick?.(event);};
-    button.title = `${filePath}\n拖入聊天输入框以引用文件或目录\nShift + 单击：插件预览`;
+    button.onclick=event=>{event.preventDefault();event.stopPropagation();if(event.altKey){const core=window.__antigravityToolkitCore;core?.getOpenFileFn?.()?.(core.pathToCanonicalFileUri(filePath));}else if(event.shiftKey){window.__agcfWorkbench?.openFile(filePath);}else originalClick?.(event);};
+    button.title = `${filePath}\n拖入聊天输入框以引用文件或目录\nShift + 单击：插件预览\nAlt + 单击：原生打开`;
   }
 
   async function readDirectory(dir) {
@@ -478,4 +495,48 @@
     document.removeEventListener('keydown', onKeyDown, true);
     document.removeEventListener('pointerdown', onOutsidePointer, true);
   };
+})();
+
+/* Core Fixes native PDF routing and Workspaces reveal. */
+(()=>{
+ window.__agcfPdfIntegrationCleanup?.();const api=window.antigravityFS;if(!api?.readerIntegrationState)return;
+ let disposed=false,busy=false,locating=false,lastAttempt='',settings={defaultPdfReader:'native',showFileLocator:true},nativeOverrides=new Set();
+ const injected=new Set(),style=document.createElement('style');style.textContent='.agcf-reader-switch{position:absolute;top:8px;right:12px;z-index:40;display:flex;align-items:center;gap:2px;padding:3px;background:var(--background,#fff);border:1px solid var(--border,#ddd);border-radius:6px;font:12px system-ui}.agcf-reader-switch button,.agcf-native-locate{border:0;background:transparent;color:var(--foreground,#333);font:inherit;border-radius:4px;padding:4px 7px;cursor:pointer}.agcf-reader-switch button:hover,.agcf-native-locate:hover{background:var(--secondary,#eee)}.agcf-reader-switch button[aria-pressed=true]{background:var(--secondary,#eee)}.agcf-file-located{outline:2px solid var(--ring,#5174bd);outline-offset:-2px;background:var(--secondary,#eee)!important}';document.head.append(style);
+ const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+ const visible=e=>!!e&&e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0;
+ const normalize=value=>{try{if(value?.startsWith('file:')){const u=new URL(value);return decodeURIComponent(u.pathname).replace(/^\/([a-z]:)/i,'$1');}return value?.replaceAll('\\','/');}catch{return value;}};
+ const uri=path=>window.__antigravityToolkitCore?.pathToCanonicalFileUri?.(path)||'file://'+path.split('/').map(encodeURIComponent).join('/');
+ function propsOf(node,test){const key=Object.keys(node||{}).find(k=>k.startsWith('__reactFiber$'));let f=node?.[key];for(let i=0;f&&i<24;i++,f=f.return)if(test(f.memoizedProps))return f.memoizedProps;return null;}
+ function activePath(){const native=[...document.querySelectorAll('.jetski-pdf-viewer-host')].find(visible);if(native)return window.__antigravityActiveFilePath?.();const enhanced=[...document.querySelectorAll('iframe')].find(e=>visible(e)&&e.src.startsWith('plugin://antigravity-core-fixes-panel--'));if(enhanced)return window.__agcfRequestedPdfPath||window.__antigravityActiveFilePath?.();return window.__antigravityActiveFilePath?.();}
+ async function reveal(path){
+  if(locating||!path)return;locating=true;
+  const sides=[...document.querySelectorAll('[data-testid="tab-file-tree-sidebar"]')].filter(visible),side=sides[0];
+  try{
+   if(!side)throw Error('请先打开 Workspaces 文件树。');
+   const tree=side.querySelector('[role="tree"]');if(!tree)throw Error('当前文件树尚未加载。');
+   const target=normalize(path),targetUri=uri(path),props=propsOf(tree,p=>p?.directoryContents&&p?.onExpandUris);
+   if(props){const ancestors=[];let parent=targetUri.replace(/\/[^/]*$/,'');while(parent.startsWith('file:')&&parent.length>8){ancestors.unshift(parent);const next=parent.replace(/\/[^/]*$/,'');if(next===parent)break;parent=next;}props.onExpandUris(ancestors);await frame();await frame();}
+   const original=tree.scrollTop;tree.scrollTop=0;await frame();
+   for(let step=0;step<300&&!disposed;step++){
+    const row=[...side.querySelectorAll('[role="treeitem"]')].find(e=>{const p=propsOf(e,p=>p?.entry?.uri);return normalize(e.getAttribute('data-uri')||p?.entry?.uri)===target;});
+    if(row){row.scrollIntoView({block:'center'});for(const old of side.querySelectorAll('.agcf-file-located'))old.classList.remove('agcf-file-located');row.classList.add('agcf-file-located');row.tabIndex=-1;row.focus({preventScroll:true});return;}
+    const previous=tree.scrollTop;tree.scrollTop+=Math.max(100,tree.clientHeight*.8);await frame();await frame();if(tree.scrollTop===previous)break;
+   }
+   tree.scrollTop=original;throw Error('文件不在当前工作区树中，请先将所在目录添加到 Workspaces。');
+  }finally{locating=false;}
+ }
+ window.__agcfRevealCurrentFile=()=>reveal(activePath());
+ function nativeOpen(path){nativeOverrides.add(normalize(path));lastAttempt='';const core=window.__antigravityToolkitCore,open=core?.getOpenFileFn?.();if(!open)throw Error('原生文件入口尚未就绪');open(uri(path));}
+ async function tick(){if(disposed||busy)return;busy=true;try{
+  const id=(location.pathname.match(/\/c\/([^/]+)/)||[])[1]||'',state=await api.readerIntegrationState(id);if(disposed)return;settings=state.settings;if(state.activePdf)window.__agcfRequestedPdfPath=state.activePdf;
+  if(state.command){if(state.command.action==='native')nativeOpen(state.command.path);else await reveal(state.command.path);}
+  for(const side of document.querySelectorAll('[data-testid="tab-file-tree-sidebar"]')){if(!visible(side))continue;let button=side.querySelector('.agcf-native-locate');if(!button){const heading=side.querySelector('button')?.parentElement?.parentElement;if(!heading)continue;button=document.createElement('button');button.className='agcf-native-locate';button.type='button';button.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg>';button.title='定位当前文件';button.setAttribute('aria-label','定位当前文件');button.onclick=async()=>{button.disabled=true;try{await reveal(activePath());button.title='已定位当前文件';}catch(error){button.title=error.message;}finally{button.disabled=false;}};heading.append(button);injected.add(button);}button.hidden=!settings.showFileLocator;}
+  const native=[...document.querySelectorAll('.jetski-pdf-viewer-host')].find(visible),path=activePath();
+  for(const panel of document.querySelectorAll('.agcf-reader-switch'))if(!native||panel.parentElement!==native.parentElement){panel.remove();injected.delete(panel);}
+  if(native&&/\.pdf$/i.test(path||'')){
+   if(!native.parentElement.querySelector('.agcf-reader-switch')){const bar=document.createElement('div');bar.className='agcf-reader-switch';bar.setAttribute('aria-label','PDF 阅读方式');const original=document.createElement('button');original.textContent='原生';original.setAttribute('aria-pressed','true');const enhanced=document.createElement('button');enhanced.textContent='增强 · 标注 / 翻译';enhanced.onclick=()=>{nativeOverrides.delete(normalize(path));window.__agcfWorkbench.openPdf(window.__antigravityActiveFilePath?.()||path);};bar.append(original,enhanced);native.parentElement.append(bar);injected.add(bar);}
+   const key=normalize(path);if(settings.defaultPdfReader==='enhanced'&&!nativeOverrides.has(key)&&lastAttempt!==key){lastAttempt=key;window.__agcfWorkbench.openPdf(path);}
+  }
+ }catch(error){console.warn('[CoreFixes reader]',error.message);}finally{busy=false;}}
+ const timer=setInterval(tick,1000);void tick();window.__agcfPdfIntegrationCleanup=()=>{disposed=true;clearInterval(timer);for(const element of injected)element.remove();style.remove();delete window.__agcfRevealCurrentFile;delete window.__agcfPdfIntegrationCleanup;};
 })();

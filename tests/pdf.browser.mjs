@@ -8,6 +8,9 @@ import {join} from 'node:path';
 import {startWebUi,preparePanel} from '../plugin/sidecars/panel/web-ui.mjs';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const temp=await mkdtemp(join(tmpdir(),'agcf-pdf-browser-')),profile=join(temp,'profile');
+// Isolate configuration: never send fixture text to the user's real provider.
+for(const key of ['AGCF_TRANSLATE_URL','AGCF_TRANSLATE_MODEL','AGCF_TRANSLATE_API_KEY'])delete process.env[key];
+process.env.AGCF_ZOTERO_PROFILE=temp;
 const file=join(temp,'PDF 标注 #1%?.pdf');
 function fixture(){
  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> /XObject << /Image 6 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
@@ -44,7 +47,7 @@ try{
  assert.equal(await evaluate(`pdfWindow.document.querySelector('#editorHighlight').hidden`),false);
  assert.equal(await evaluate(`pdfWindow.document.querySelector('#editorFreeText').hidden`),false);
  const colored=await evaluate(`(()=>{const c=pdfWindow.document.querySelector('.page canvas'),ctx=c.getContext('2d'),p=ctx.getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<p.length;i+=4)if(p[i]>p[i+2]+80||p[i+2]>p[i]+80)n++;return n;})()`);assert.ok(colored>10000,'image pixels rendered');console.log('PASS offline PDF image/text rendering, Chinese locale, editor toolbar, special paths');
- await evaluate(`pdfWindow.document.querySelector('[data-agcf-pdf-mode="3"]').click()`);await wait(`pdfWindow.document.querySelector('.annotationEditorLayer')`);
+ await evaluate(`pdfWindow.document.querySelector('[data-agcf-pdf-mode="3"]').click()`);await wait(`pdfWindow.PDFViewerApplication.pdfViewer.annotationEditorMode===3&&pdfWindow.document.querySelector('.annotationEditorLayer')`);await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
  const point=await evaluate(`(()=>{const frame=${shadow}.querySelector('iframe').getBoundingClientRect(),p=pdfWindow.document.querySelector('.page').getBoundingClientRect();return {x:frame.x+p.x+180,y:frame.y+p.y+160};})()`);
  for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...point});
  await wait(`pdfWindow.document.querySelector('.freeTextEditor [contenteditable]')`);await evaluate(`pdfWindow.document.querySelector('.freeTextEditor [contenteditable]').focus()`);await send('Input.insertText',{text:'Saved annotation regression'});
@@ -85,7 +88,38 @@ try{
   const figurePixels=await evaluate(`(()=>{const c=pdfWindow.PDFViewerApplication.pdfViewer.getPageView(${page-1}).div.querySelector('canvas');const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let colored=0;for(let i=0;i<p.length;i+=4)if(p[i+2]>p[i]+12&&p[i+2]>150||p[i]>p[i+1]+10&&p[i+1]>p[i+2]+20&&p[i+1]>120)colored++;return colored;})()`);assert.ok(figurePixels>1000,'real PDF figure must contain blue/orange image pixels, not only captions');console.log('REAL_FIGURE_PIXELS '+figurePixels);
   const shot=await send('Page.captureScreenshot',{format:'png'});await writeFile(process.env.AGCF_PDF_SCREENSHOT||'/private/tmp/agcf-pdfjs-real.png',Buffer.from(shot.data,'base64'));
  }
+ const redesignShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-redesign.png',Buffer.from(redesignShot.data,'base64'));
  await send('Emulation.setDeviceMetricsOverride',{width:257,height:900,deviceScaleFactor:1,mobile:false});await delay(100);assert.ok(await evaluate(`(()=>{const doc=pdfWindow.document;return [...doc.querySelectorAll('[data-agcf-pdf-mode]')].every(b=>{const r=b.getBoundingClientRect();return r.width>20&&r.x>=0&&r.right<=pdfWindow.innerWidth;});})()`));console.log('PASS all five labelled PDF tools remain visible in a 257px sidebar');
+ await evaluate(`(()=>{const doc=pdfWindow.document;const span=doc.querySelector('.textLayer span'),range=doc.createRange();range.selectNodeContents(span);const selection=pdfWindow.getSelection();selection.removeAllRanges();selection.addRange(range);doc.dispatchEvent(new Event('selectionchange'));doc.getElementById('agcf-pdf-translate').click();})()`);
+ await wait(`!pdfWindow.document.getElementById('agcf-pdf-translate').disabled`);
+ assert.ok(await evaluate(`!pdfWindow.document.getElementById('agcf-pdf-translation').hidden`));
+ assert.ok(await evaluate(`pdfWindow.document.getElementById('agcf-pdf-translation').textContent.includes('Zotero 翻译配置')`));
+ await evaluate(`pdfWindow.document.getElementById('agcf-pdf-translation-close').click()`);
+ assert.ok(await evaluate(`pdfWindow.document.getElementById('agcf-pdf-translation').hidden`));
+ console.log('PASS selection translation opens, reports missing configuration and closes in narrow sidebar');
  assert.equal((await fetch(origin+'/pdf/document',{method:'POST',body:'{}'})).status,401);assert.equal((await fetch(origin+'/pdfjs/build/pdf.mjs')).status,401);console.log('PASS PDF data and module/Worker/font/decoder resources require authentication');
+ await evaluate(`pdfWindow.document.getElementById('agcf-pdf-locate').click()`);await wait(`document.querySelector('#agcf-location-list [aria-current=true]')`);
+ assert.equal(await evaluate(`document.querySelector('#agcf-location').hidden`),false);assert.equal(await evaluate(`pdfWindow.__agcfPdf.ready`),true);assert.equal(await evaluate(`${shadow}.querySelector('iframe[data-pdf]').contentWindow===pdfWindow`),true);
+ await evaluate(`document.querySelector('#agcf-location header button').click()`);assert.equal(await evaluate(`document.querySelector('#agcf-location').hidden`),true);console.log('PASS enhanced PDF crosshair reveals current file without replacing the reader');
+ // Exercise native integration independently of the actual client and user files.
+ await evaluate(`(()=>{window.__agcfWorkbenchCleanup?.();document.body.innerHTML='<div data-testid="tab-file-tree-sidebar" style="height:260px;width:480px;display:flex;flex-direction:column"><div><div><button>Workspaces</button></div></div><div role="tree" style="overflow:auto;height:220px;position:relative"><div style="height:12000px;position:relative" id="virtual-rows"></div></div></div><div style="position:relative;height:250px"><div class="jetski-pdf-viewer-host" style="height:200px;width:400px"></div></div>';
+ const tree=document.querySelector('[role=tree]');window.expanded=[];tree.__reactFiber$test={memoizedProps:{directoryContents:{},onExpandUris:uris=>window.expanded=uris}};
+ function render(){const rows=document.getElementById('virtual-rows');rows.replaceChildren();const first=Math.floor(tree.scrollTop/24);for(let i=first;i<Math.min(500,first+14);i++){const row=document.createElement('div');row.role='treeitem';row.textContent='file '+i;row.style.cssText='position:absolute;height:24px;top:'+(i*24)+'px';row.__reactFiber$test={memoizedProps:{entry:{uri:'file:///tmp/paper-'+i+'.pdf'}}};rows.append(row);}}tree.addEventListener('scroll',render);render();
+ window.integrationState={settings:{defaultPdfReader:'native',showFileLocator:true},command:null};window.antigravityFS={readerIntegrationState:async()=>{const value={...window.integrationState};window.integrationState.command=null;return value;}};
+ window.__antigravityActiveFilePath=()=>'/tmp/paper-380.pdf';window.opened=[];window.__agcfWorkbench={openPdf:path=>opened.push(path)};window.__antigravityToolkitCore={pathToCanonicalFileUri:path=>'file://'+path,getOpenFileFn:()=>path=>window.lastNative=path};})()`);
+ await evaluate(await readFile(new URL('../core/cross_project_tree.js',import.meta.url),'utf8'));
+ await wait(`document.querySelector('.agcf-native-locate')&&document.querySelector('.agcf-reader-switch')`);
+ assert.equal(await evaluate(`document.querySelector('.agcf-native-locate').textContent`),'');assert.equal(await evaluate(`document.querySelector('.agcf-native-locate').getAttribute('aria-label')`),'定位当前文件');
+ await evaluate(`window.__agcfRevealCurrentFile()`);assert.equal(await evaluate(`document.querySelector('.agcf-file-located').textContent`),'file 380');assert.ok(await evaluate('expanded.length>0'));console.log('PASS crosshair locator reveals current file outside virtualized viewport');
+ assert.deepEqual(await evaluate('opened'),[]);await evaluate(`document.querySelector('.agcf-reader-switch button:last-child').click()`);assert.deepEqual(await evaluate('opened'),['/tmp/paper-380.pdf']);
+ await evaluate(`integrationState.settings.defaultPdfReader='enhanced'`);await wait('opened.length===2');
+ await evaluate(`integrationState.command={action:'native',path:'/tmp/paper-380.pdf'}`);await wait(`window.lastNative==='file:///tmp/paper-380.pdf'`);console.log('PASS native/enhanced switching and default-enhanced routing');
+ await evaluate(`window.__agcfPdfIntegrationCleanup()`);
+ const enhancer=await readFile(new URL('../core/chat_enhancer.js',import.meta.url),'utf8');const tocStart=enhancer.indexOf('(function initMarkdownTocNavigator()'),tocEnd=enhancer.indexOf('// --- Quote Shortcut Enhancer',tocStart),tocSource=enhancer.slice(tocStart,tocEnd);
+ await evaluate(`(()=>{document.body.innerHTML='<section role="region" aria-label="File Viewer"><div><nav aria-label="File path breadcrumbs">paper.md</nav></div><div class="overflow-y-auto" style="height:200px;overflow:auto"><h1></h1><h2>Second section</h2></div></section>';document.querySelector('h1').textContent='<img src=x onerror="window.injected=true">';window.injected=false;window.tocListeners=new Set();const scroll=document.querySelector('.overflow-y-auto'),add=scroll.addEventListener.bind(scroll),remove=scroll.removeEventListener.bind(scroll);scroll.addEventListener=(type,fn,...args)=>{if(type==='scroll')tocListeners.add(fn);add(type,fn,...args);};scroll.removeEventListener=(type,fn,...args)=>{if(type==='scroll')tocListeners.delete(fn);remove(type,fn,...args);};})()`);
+ await evaluate(tocSource);await evaluate(`document.querySelector('#ag-md-toc-pill').click()`);
+ assert.equal(await evaluate(`document.querySelector('#ag-md-toc-popup img')`),null);assert.equal(await evaluate(`document.querySelector('#ag-md-toc-popup .ag-md-toc-item').textContent.includes('<img')`),true);
+ await evaluate(`(()=>{for(let i=0;i<5;i++){document.querySelector('#ag-md-toc-close').click();document.querySelector('#ag-md-toc-pill').click();}})()`);assert.equal(await evaluate('tocListeners.size'),1);
+ await evaluate(tocSource);assert.equal(await evaluate('tocListeners.size'),0);await evaluate(`document.querySelector('#ag-md-toc-pill').click();window.__antigravityMdTocCleanup()`);assert.equal(await evaluate('tocListeners.size'),0);assert.equal(await evaluate(`!!document.querySelector('#ag-md-toc-pill')`),false);console.log('PASS outline escapes heading HTML and tears down listeners across remounts');
  assert.deepEqual(dialogs,[],'saved PDFs must not trigger an unsaved-change dialog');assert.deepEqual(errors,[]);console.log('PASS no uncaught browser errors');
 }finally{ws?.close();chrome.kill('SIGTERM');for(const p of pending.values())clearTimeout(p.timer);await new Promise(r=>server.close(r));await delay(300);await rm(temp,{recursive:true,force:true});}

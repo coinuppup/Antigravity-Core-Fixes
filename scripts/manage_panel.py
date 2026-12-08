@@ -113,6 +113,7 @@ def install():
             shutil.copy2(SOURCE / 'assets' / asset, staging / 'assets' / asset)
 
         shutil.copytree(SOURCE / 'assets' / 'pdfjs', staging / 'assets' / 'pdfjs')
+        shutil.copytree(SOURCE / 'assets' / 'native-pdfjs-5.3.93', staging / 'assets' / 'native-pdfjs-5.3.93')
 
         if replace:
             DESTINATION.rename(backup)

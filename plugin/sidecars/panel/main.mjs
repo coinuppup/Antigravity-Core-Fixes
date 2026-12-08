@@ -1,3 +1,4 @@
+import {createNativePdfRepair} from './native-pdf-repair.mjs';
 import {readReaderSettings,readerIntegrationState} from './reader-settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -169,7 +170,8 @@ function sessionFor(target) {
   }});
   session.renderer = new Renderer(target.webSocketDebuggerUrl, message => {
     const params = message.params;
-    if (message.method === 'Runtime.executionContextCreated' && params.context.auxData?.isDefault) {
+    if(message.method==='Fetch.requestPaused'){void session.nativePdfRepair?.handle(params);}
+    else if (message.method === 'Runtime.executionContextCreated' && params.context.auxData?.isDefault) {
       session.contexts.set(params.context.id, params.context);
     } else if (message.method === 'Runtime.executionContextDestroyed') {
       session.contexts.delete(params.executionContextId);
@@ -204,6 +206,7 @@ async function mount(session, origin) {
 }
 
 async function detach(session) {
+  await session.nativePdfRepair?.dispose();
   try {
     if (session.mounted) await evaluate(session, session.mounted,
       `if (window.__agcfRenderer?.owner === ${JSON.stringify(binding)}) window.__agcfRenderer.dispose();`);
@@ -251,9 +254,12 @@ async function tick() {
         session = sessionFor(target);
         sessions.set(url, session);
         await session.renderer.connect();
+        session.nativePdfRepair=createNativePdfRepair(session.renderer,new URL(target.url).origin);
+        await session.nativePdfRepair.enable();
         await session.renderer.send('Runtime.enable');
       }
       await mount(session, new URL(target.url).origin);
+      if(session.mounted)await evaluate(session,session.mounted,`window.__agcfNativePdfRepair=${JSON.stringify(session.nativePdfRepair.metrics)};`);
     } catch (error) {
       console.warn('Core Fixes will retry renderer attachment:', error.message);
       await detach(session);

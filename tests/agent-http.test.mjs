@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {configureHostActionDelivery} from '../plugin/sidecars/panel/agent-context.mjs';
+import {researchRpc} from '../plugin/sidecars/panel/research-api.mjs';
+test('HTTP host route rejects wrong method, stale identity and missing host ack',async()=>{
+ let request,calls=0;configureHostActionDelivery(async value=>{calls++;request=value;return {ok:true,mode:'referenced'};});
+ const input={route:'/api/host/action',method:'POST',conversationId:'bound',data:{hostAction:'reference',path:'/paper',requestId:'id'}};
+ assert.equal((await researchRpc(input)).json.mode,'referenced');assert.equal(request.conversationId,'bound');assert.equal(request.requestId,'id');
+ await assert.rejects(researchRpc({...input,method:'GET'}),/POST/);
+ await assert.rejects(researchRpc({...input,conversationId:''}),/绑定对话/);
+ await assert.rejects(researchRpc({...input,data:{...input.data,conversationId:'other'}}),/切换/);assert.equal(calls,1);
+ configureHostActionDelivery(async()=>({ok:true,mode:'opened'}));await assert.rejects(researchRpc(input),/尚未确认/);
+ configureHostActionDelivery(async()=>({ok:false,error:'host failed'}));await assert.rejects(researchRpc(input),/host failed/);
+ configureHostActionDelivery(null);await assert.rejects(researchRpc(input),/尚未就绪/);
+});
+test('main delivers only to bound session and awaits renderer confirmation without fallback',async()=>{
+ const source=readFileSync(new URL('../plugin/sidecars/panel/main.mjs',import.meta.url),'utf8');
+ const code=source.slice(source.indexOf('async function deliverToBoundComposer'),source.indexOf('async function handleCall'));
+ const sends=[];let handler,exception=false,switched=false;
+ const bound={mounted:{uniqueId:'bound-context'},renderer:{send:async(method,options)=>{sends.push({method,options});return exception?{exceptionDetails:{}}:{result:{value:{ok:true,mode:'referenced'}}};}}};
+ const other={mounted:{uniqueId:'other-context'},renderer:{send:async()=>{throw Error('wrong session');}}};
+ const context={sessions:new Map([['other',other],['bound',bound]]),evaluate:async session=>{if(session===bound&&switched)session.mounted={uniqueId:'replacement'};return {conversationId:session===bound?'bound':'other',ready:true,focused:true};},configureAgentDelivery:()=>{},configureHostActionDelivery:value=>{handler=value;}};
+ vm.runInNewContext(code,context);
+ const request={conversationId:'bound',hostAction:'reference',path:'/paper',requestId:'id'};
+ assert.equal((await handler(request)).mode,'referenced');assert.equal(sends[0].options.uniqueContextId,'bound-context');assert.equal(sends[0].options.awaitPromise,true);assert.ok(sends[0].options.expression.startsWith('window.__agcfAgentComposer.hostAction('));assert.equal(sends[1].method,'Page.bringToFront');
+ assert.equal((await handler({...request,conversationId:'absent'})).ok,false);assert.equal(sends.length,2);
+ exception=true;assert.equal((await handler(request)).ok,false);assert.equal(sends.length,3);
+ exception=false;switched=true;assert.equal((await handler(request)).ok,false);assert.equal(sends.length,3);
+});

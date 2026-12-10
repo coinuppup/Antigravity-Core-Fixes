@@ -41,3 +41,6 @@ node_modules/
 
 # Machine-local runtime settings
 .local/
+
+# Generated MCP link points to machine-local configuration
+/deploy/antigravity-core-fixes-panel/mcp_config.json

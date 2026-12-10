@@ -183,3 +183,23 @@ Windows 使用 `py -3` 替代 `python3`。需要明确沿用系统代理而非�
 ### 2026-12 文件导航与阅读器
 
 Core Fixes 使用一个插件标签，内部切换文件、PDF、Git 与设置。常见本地文件链接会先核验真实路径，再恢复单/双重编码；左键记录阅读历史，中键与 Ctrl/Command 点击保留新标签意图。文件路径栏提供后退/前进，大纲不再覆盖工具栏。配置、翻译与已知边界见 [阅读器说明](docs/ux/20261207-pdf-enhancements.md)；代码审查结果见 [审查记录](docs/validation/20261208-file-navigation-review.md)。
+
+### 科研工作台与 PDF 改稿
+
+Core Fixes 的顶部入口增加 **工作台**。工作台提供多栏布局、标签拖动与固定、布局恢复，以及 Markdown、LaTeX 和源码编辑。PDF 栏使用现有增强阅读器，Word 和 PowerPoint 复用已有预览实现。Markdown 支持离线 KaTeX 与 Mermaid，HTML 和音视频可在工作台预览。
+
+增强阅读器右上角的 **研究** 菜单提供审阅意见、下划线、删除线、区域批注、撤销重做、SyncTeX 源码定位、字数统计、选区提问和图表框选。重编译后自动刷新可读的 PDF，并恢复阅读位置。人工标注、审阅工具和 MCP 采用文件版本校验与统一文档写入，外部修改会进入冲突处理。
+
+**AI** 面板包含模型配置、页范围、对话历史、修改提问、重新生成、取消、导出和 MinerU 解析。Python 图表分析默认先显示代码并等待批准。模型连接需要在面板中配置服务地址与模型，MinerU 云端解析需要 Token。解析缓存和对话保存在用户级 `sidecar_data/antigravity-core-fixes-panel/`。
+
+开发版依赖位于 `plugin/sidecars/panel/package.json`，安装脚本会按锁文件执行 `npm ci --omit=dev --ignore-scripts`。本机使用 `.local/research-venv` 提供 PyMuPDF、NumPy 和 Matplotlib。其他安装可通过 `PDF_AI_PYTHON_BIN` 指定具备这些包的解释器。SyncTeX 需要 TeX 编译输出对应的 `.synctex.gz`。
+
+界面入口、兼容处理和验证范围见 [科研工作台迁移说明](docs/ux/20261209-research-workbench.md)。
+
+
+### 研究工作台交互
+
+- 点击 PDF 工具栏的十字按钮，在插件目录树中展开并选中当前文件，阅读位置和选区保留。
+- 标签行的“分栏”选择布局；“工作台”菜单集中设置、移出工作台和文件引用。“定位 PDF”只在 LaTeX 文件中显示。
+- “发给 Agent”将文件或选区放入当前对话输入框，确认写入后提示成功，由用户提交消息。
+- “移出工作台”打开插件自有原生窗口，保留完整工作台；窗口中“放回侧栏”恢复原位置。macOS 使用 WKWebView，Windows 使用 WebView2，不使用系统 PDF 打开。运行组件由插件自动检测和准备。

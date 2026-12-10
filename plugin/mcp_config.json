@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "core_fixes_pdf": {
+      "command": "node",
+      "args": [
+        "./sidecars/panel/research-mcp.mjs"
+      ]
+    }
+  }
+}

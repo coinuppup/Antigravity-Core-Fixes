@@ -40,6 +40,7 @@
     const go=button('打开',()=>{});go.type='submit';
     const refresh=button('刷新',()=>load(pathInput.value,false)),reveal=button(embedded?'定位':'定位文件',()=>void api.revealInExplorer(pathInput.value).catch(e=>say(e.message)));
     if(embedded)toolbar.append(pathInput,go,refresh,reveal);else toolbar.append(modeInput,pathInput,go,refresh,button('原生查看',()=>nativeOpen(pathInput.value)),reveal);
+    const agent=button('发给 Agent',async()=>{const selectedText=root.getSelection?.()?.toString()||window.getSelection()?.toString()||'';try{await api.sendToAgent({path:mode==='git'?lastGit:lastFile,selectedText});say('已放入主 Agent 输入框');}catch(error){say(error.message);}});toolbar.append(agent);root.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='l'){event.preventDefault();void agent.onclick();}});
     toolbar.onsubmit=e=>{e.preventDefault();void load(pathInput.value);};
     modeInput.onchange=()=>{mode=modeInput.value;pathInput.value=mode==='git'?lastGit||lastFile:lastFile||lastGit;void load(pathInput.value,false);};
     status=el('div','选择文件或仓库。',{class:'status',role:'status','aria-live':'polite'});content=el('main');

@@ -2,7 +2,7 @@ import {translateSelection} from './pdf-translation.mjs';
 /* Keep Mozilla's distributed files unmodified. Inject only plugin-owned UI. */
 import {readFile} from 'node:fs/promises';
 import {resourceURL} from './resources.mjs';
-import {readPdfDocument,savePdfDocument} from './pdf-documents.mjs';
+import {checkPdfDocument,readPdfDocument,savePdfDocument} from './pdf-documents.mjs';
 export const pdfBridgeCSS=`
 :root{--ag-bg:light-dark(#fff,#202124);--ag-bar:light-dark(#fafafa,#27282b);--ag-line:light-dark(#e5e5e8,#414247);--ag-fg:light-dark(#30323a,#e4e5eb);--ag-muted:light-dark(#666a75,#b6bac5);--ag-hover:light-dark(#ededf1,#37393f);--ag-selected:light-dark(#e5e7eb,#424650)}
 #agcf-pdf-savebar,#agcf-pdf-tools{position:absolute;left:0;right:0;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px;background:var(--ag-bar);color:var(--ag-fg);font:12px system-ui;border-bottom:1px solid var(--ag-line);z-index:1000}
@@ -25,8 +25,8 @@ export const pdfBridgeCSS=`
 #outerContainer{position:absolute;inset:72px 0 22px;height:auto;background:light-dark(#f1f2f5,#17181b)}
 #mainContainer{min-width:0}#toolbarContainer{display:none!important}#viewerContainer{top:0}#sidebarContainer{top:0}
 #secondaryOpenFile,#editorSignature,#addSignature{display:none!important}
-#agcf-pdf-translation{position:absolute;right:12px;top:80px;width:min(380px,calc(100% - 24px));max-height:65%;box-sizing:border-box;overflow:auto;background:var(--ag-bg);color:var(--ag-fg);border:1px solid var(--ag-line);border-radius:8px;padding:14px;z-index:2000;box-shadow:0 6px 24px #0002;font:13px/1.65 system-ui}
-#agcf-pdf-translation[hidden]{display:none}#agcf-pdf-translation header{display:flex;align-items:center;justify-content:space-between}#agcf-pdf-translation-close{border:0;border-radius:4px;background:transparent;color:var(--ag-muted);cursor:pointer;padding:4px 8px}#agcf-pdf-translation p{white-space:pre-wrap;user-select:text;margin:10px 0 0}
+#agcf-pdf-translation{position:fixed;right:12px;top:80px;width:min(380px,calc(100% - 24px));max-height:65%;box-sizing:border-box;overflow:auto;background:var(--ag-bg);color:var(--ag-fg);border:1px solid var(--ag-line);border-radius:8px;padding:14px;z-index:2000;box-shadow:0 6px 24px #0002;font:13px/1.65 system-ui}
+#agcf-pdf-translation[hidden]{display:none}#agcf-pdf-translation header{display:flex;align-items:center;justify-content:space-between}#agcf-pdf-translation header button{border:0;border-radius:4px;background:transparent;color:var(--ag-muted);cursor:pointer;padding:4px 8px}#agcf-pdf-translation p{white-space:pre-wrap;user-select:text;margin:10px 0 0}
 @media(max-width:560px){#agcf-pdf-tools{flex-wrap:wrap;overflow:visible;padding:4px 6px;gap:2px}#agcf-pdf-tools [data-agcf-pdf-mode]{flex:1;padding:0 4px}#agcf-pdf-tools .agcf-spacer{flex-basis:100%;height:0}#outerContainer{top:100px}#agcf-pdf-tools .agcf-separator{display:none}#agcf-pdf-savebar{padding:0 6px;gap:0}#agcf-pdf-crumb{min-width:30px}#agcf-pdf-savebar button{padding:0 4px;font-size:10px}#agcf-pdf-tools svg{width:12px;height:12px}#agcf-pdf-translation{top:108px}[data-density=comfortable] #outerContainer{top:108px}}
 `;
 const icon=path=>'<svg aria-hidden="true" viewBox="0 0 20 20">'+path+'</svg>';
@@ -61,7 +61,7 @@ export const pdfBridgeSource=String.raw`(()=>{
   }catch(error){say('PDF 引擎加载失败：'+error.message+'。可点击原生打开。');}
  }
  let syncPage=()=>{};
- let selectedText='',translating=false;
+ let selectedText='',translating=false,translationSeq=0,translationInput='',translationOutput='',translationController;
  document.addEventListener('selectionchange',()=>{const selection=window.getSelection();selectedText=selection?.anchorNode?.parentElement?.closest('.textLayer')?selection.toString().trim():'';});
  const state=()=>document.getElementById('agcf-pdf-state'),save=()=>document.getElementById('agcf-pdf-save');
  function say(text){if(state())state().textContent=text;}
@@ -79,11 +79,32 @@ export const pdfBridgeSource=String.raw`(()=>{
   }catch(error){modified(true);say('保存失败：'+error.message);return false;}
   finally{saving=false;save().disabled=!ready||!dirty;}
  }
+ const viewKey='agcf-pdf-refresh:'+(parent.sidecar?.conversationId||'')+':'+path+':'+(query.get('viewId')||'main');
+ function rememberView(){
+  if(!app?.pdfDocument)return;
+  try{const container=app.pdfViewer.container;localStorage.setItem(viewKey,JSON.stringify({page:app.page,scale:app.pdfViewer.currentScaleValue,top:container.scrollTop,left:container.scrollLeft}));}catch{}
+ }
+ window.flushReadingStateNow=rememberView;
+ let checking=false;
+ async function checkForRefresh(){
+  if(!ready||disposed||checking||saving)return;
+  checking=true;
+  try{
+   const {changed,rebuilding}=await(await post('/pdf/check',{id:session})).json();
+   if(rebuilding){say('PDF 编译输出正在更新，完成后自动刷新。');return;}
+   if(!changed||disposed||saving)return;
+   if(dirty){say('磁盘上的 PDF 已更新。请先导出未保存的标注。');return;}
+   const container=app.pdfViewer.container;
+   sessionStorage.setItem(viewKey,JSON.stringify({page:app.page,scale:app.pdfViewer.currentScaleValue,top:container.scrollTop,left:container.scrollLeft}));
+   location.reload();
+  }catch(error){if(error.message.includes('会话已失效')){if(dirty)say('阅读会话已失效，请先导出标注，再刷新阅读器。');else location.reload();}}
+  finally{checking=false;}
+ }
  const configure=event=>{
   if(event.detail?.source!==window)return;
   parent.document.removeEventListener('webviewerloaded',configure);document.removeEventListener('webviewerloaded',configure);
   app=window.PDFViewerApplication;
-  window.PDFViewerApplicationOptions.setAll({workerPort:pdfWorker,workerSrc:authenticated('/pdfjs/build/pdf.worker.mjs'),defaultUrl:'',disablePreferences:true,enableScripting:false,isEvalSupported:false,enableComment:true,enableHighlightFloatingButton:true,enableAltTextModelDownload:false,enableGuessAltText:false,enableSignatureEditor:false,enableSplitMerge:false,externalLinkTarget:2,defaultZoomValue:'page-width',localeProperties:{lang:'zh-CN'}});
+  window.PDFViewerApplicationOptions.setAll({workerPort:pdfWorker,workerSrc:authenticated('/pdfjs/build/pdf.worker.mjs'),defaultUrl:'',disablePreferences:true,enableScripting:false,isEvalSupported:false,enableComment:true,enableHighlightFloatingButton:false,enableAltTextModelDownload:false,enableGuessAltText:false,enableSignatureEditor:false,enableSplitMerge:false,externalLinkTarget:2,defaultZoomValue:'page-width',localeProperties:{lang:'zh-CN'}});
   app.initializedPromise.then(async()=>{
    try{
     const response=await post('/pdf/document',{path});if(disposed)return;
@@ -97,7 +118,21 @@ export const pdfBridgeSource=String.raw`(()=>{
     // Cmd/Ctrl+S and Mozilla's save/download button save back through the same
     // session. Explicit export remains available after conflicts.
     app.downloadOrSave=persist;
-    ready=true;syncPage();app.eventBus.on('pagechanging',()=>syncPage());for(const button of document.querySelectorAll('[data-agcf-pdf-mode]'))button.disabled=false;modified(false);
+    const previousView=sessionStorage.getItem(viewKey)||localStorage.getItem(viewKey);
+    if(previousView){
+     sessionStorage.removeItem(viewKey);
+     try{
+      const {page,scale,top,left}=JSON.parse(previousView);
+      if(typeof scale==='string'||typeof scale==='number')app.pdfViewer.currentScaleValue=scale;
+      app.page=Math.max(1,Math.min(Number(page)||1,app.pagesCount));
+      await app.pdfViewer.pagesPromise;
+      if(disposed)return;
+      app.pdfViewer.container.scrollTo(Number(left)||0,Number(top)||0);
+     }catch{localStorage.removeItem(viewKey);}
+    }
+    const refreshTimer=setInterval(checkForRefresh,2500);
+    window.addEventListener('pagehide',()=>clearInterval(refreshTimer),{once:true});
+    ready=true;syncPage();app.eventBus.on('pagechanging',()=>{syncPage();rememberView();});app.eventBus.on('scalechanging',rememberView);const positionTimer=setInterval(rememberView,1500);window.addEventListener('pagehide',()=>clearInterval(positionTimer),{once:true});for(const button of document.querySelectorAll('[data-agcf-pdf-mode]'))button.disabled=false;modified(false);
     app.eventBus.on('annotationeditormodechanged',({mode})=>{for(const button of document.querySelectorAll('[data-agcf-pdf-mode]'))button.setAttribute('aria-pressed',String(Number(button.dataset.agcfPdfMode)===mode));});
    }catch(error){say('PDF 加载失败：'+error.message);}
   });
@@ -106,6 +141,12 @@ export const pdfBridgeSource=String.raw`(()=>{
  parent.document.addEventListener('webviewerloaded',configure);document.addEventListener('webviewerloaded',configure);
  document.addEventListener('DOMContentLoaded',()=>{
   save().onclick=persist;
+  const tools=document.getElementById('agcf-pdf-tools'),bar=document.getElementById('agcf-pdf-savebar');
+  document.body.dataset.agcfWorkbench=String(!!window.frameElement?.classList.contains('wf-pdf-frame'));
+  for(const id of ['agcf-pdf-crumb','agcf-pdf-save','agcf-pdf-locate'])tools.insertBefore(document.getElementById(id),tools.querySelector('.agcf-spacer'));
+  save().textContent='保存';save().setAttribute('aria-label','保存标注');
+  const dimensions=new ResizeObserver(()=>document.documentElement.style.setProperty('--agcf-pdf-toolbar-height',tools.getBoundingClientRect().height+'px'));dimensions.observe(tools);
+
   const applySettings=async()=>{try{const value=await parent.__agcfPanelRpc('readerSettings');document.documentElement.style.colorScheme=value.theme==='system'?'light dark':value.theme;document.documentElement.dataset.density=value.toolbarDensity;document.getElementById('agcf-pdf-translate').hidden=!value.showTranslation;document.getElementById('agcf-pdf-locate').hidden=!value.showFileLocator;}catch{}};void applySettings();const settingsTimer=setInterval(applySettings,3000);window.addEventListener('pagehide',()=>clearInterval(settingsTimer),{once:true});
   const crumb=document.getElementById('agcf-pdf-crumb');crumb.title=path;
   const segments=path.split(/[\\/]/).filter(Boolean),filename=segments.pop();
@@ -121,17 +162,25 @@ export const pdfBridgeSource=String.raw`(()=>{
   document.getElementById('agcf-zoom-fit').onclick=()=>{if(ready)app.pdfViewer.currentScaleValue='page-width';};
   const translate=document.getElementById('agcf-pdf-translate');
   translate.onpointerdown=event=>event.preventDefault();
-  translate.onclick=async()=>{
-   if(translating)return;const text=selectedText;
-   const panel=document.getElementById('agcf-pdf-translation');panel.hidden=false;
-   const output=panel.querySelector('p');
-   if(!text){output.textContent='请先在 PDF 正文中选择要翻译的文字。';return;}
-   translating=true;translate.disabled=true;output.textContent='正在翻译…';
-   try{const result=await(await post('/pdf/translate',{text})).json();output.textContent=result.translation;}
-   catch(error){output.textContent=error.message;}
-   finally{translating=false;translate.disabled=false;}
-  };
-  document.getElementById('agcf-pdf-translation-close').onclick=()=>{document.getElementById('agcf-pdf-translation').hidden=true;};
+  const panel=document.getElementById('agcf-pdf-translation'),output=panel.querySelector('p');
+  const copy=document.createElement('button');copy.textContent='复制';copy.type='button';copy.disabled=true;copy.onclick=()=>navigator.clipboard.writeText(translationOutput).catch(error=>say('复制未完成，请重试。'));
+  const retry=document.createElement('button');retry.textContent='重试';retry.type='button';retry.hidden=true;retry.onclick=()=>void translateText(translationInput);
+  panel.querySelector('header').insertBefore(copy,document.getElementById('agcf-pdf-translation-close'));panel.querySelector('header').insertBefore(retry,copy);
+  async function translateText(text){
+   text=String(text||'').trim().replace(/\u00ad/g,'').replace(/([A-Za-z])-\s*\n\s*([a-z])/g,'$1$2');
+   if(!text){say('请先选择要翻译的正文。');return;}
+   translationInput=text;translationOutput='';translationController?.abort();translationController=new AbortController();const seq=++translationSeq;
+   panel.hidden=false;copy.disabled=true;retry.hidden=true;output.textContent='正在翻译…';
+   const range=window.getSelection()?.rangeCount?window.getSelection().getRangeAt(0):null;
+   const box=range?.getBoundingClientRect();panel.style.left=Math.max(8,Math.min(innerWidth-panel.offsetWidth-8,box?.left||innerWidth-panel.offsetWidth-12))+'px';panel.style.top=Math.max(40,Math.min(innerHeight-panel.offsetHeight-24,box?.bottom+8||80))+'px';panel.style.right='auto';
+   translating=true;translate.disabled=true;
+   try{const response=await transport.fetch('/pdf/translate',{method:'POST',body:JSON.stringify({text}),signal:translationController.signal});const result=await response.json();if(seq!==translationSeq)return;if(!response.ok||result.error)throw Error(result.error||'翻译失败，请重试。');translationOutput=result.translation;output.textContent=translationOutput;copy.disabled=false;}
+   catch(error){if(seq===translationSeq&&error.name!=='AbortError'){output.textContent=error.message;retry.hidden=false;}}
+   finally{if(seq===translationSeq){translating=false;translate.disabled=false;}}
+  }
+  window.__agcfTranslateSelection=translateText;
+  translate.onclick=()=>void translateText(selectedText||window.getSelection()?.toString());
+  document.getElementById('agcf-pdf-translation-close').onclick=()=>{translationSeq++;translationController?.abort();translate.disabled=false;translating=false;panel.hidden=true;};
   for(const button of document.querySelectorAll('[data-agcf-pdf-mode]')){
    button.onpointerdown=event=>{if(button.dataset.agcfPdfMode==='16')event.preventDefault();};
    button.onclick=()=>{if(!ready)return;const mode=Number(button.dataset.agcfPdfMode);
@@ -141,15 +190,22 @@ export const pdfBridgeSource=String.raw`(()=>{
    };
   }
   document.getElementById('agcf-pdf-native').onclick=async()=>{if(dirty||saving){say('请先保存标注，再切换阅读器。');return;}await parent.__agcfPanelRpc('readerAction',[{action:'native',path}]);};
-  document.getElementById('agcf-pdf-locate').onclick=()=>{if(parent.__agcfLocateInPanel)void parent.__agcfLocateInPanel(path);else say('文件位置面板尚未就绪，请稍后重试。');};
+  document.getElementById('agcf-pdf-locate').title='在目录树中定位当前文件';document.getElementById('agcf-pdf-locate').setAttribute('aria-label','在目录树中定位当前文件');document.getElementById('agcf-pdf-locate').onmousedown=event=>event.preventDefault();
+  document.getElementById('agcf-pdf-locate').onclick=()=>{if(parent.__agcfLocateInPanel)void Promise.resolve(parent.__agcfLocateInPanel(path)).catch(error=>say(error.message));else say('文件目录树尚未就绪，请稍后重试。');};
 
   document.addEventListener('input',event=>{if(event.target.closest?.('.annotationEditorLayer,.annotationLayer'))modified(true);});
   document.getElementById('agcf-pdf-export').onclick=async()=>{if(!ready)return;try{app.pdfViewer._layerProperties.annotationEditorUIManager?.endCurrentEditing();serializing=true;let bytes;try{bytes=await app.pdfDocument.saveDocument();}finally{serializing=false;}app.downloadManager.download(bytes,'',path.split(/[\\/]/).pop());say('已导出带标注 PDF；当前文件的保存状态不变。');}catch(error){say('导出失败：'+error.message);}};
  });
  void boot();
- window.__agcfPdf={isDirty:()=>dirty||saving,save:persist,get ready(){return ready;}};
+ window.__agcfPdf={isDirty:()=>dirty||saving,save:persist,path,get session(){return session;},get ready(){return ready;},reload:()=>{if(dirty||saving)return;const container=app.pdfViewer.container;sessionStorage.setItem(viewKey,JSON.stringify({page:app.page,scale:app.pdfViewer.currentScaleValue,top:container.scrollTop,left:container.scrollLeft}));location.reload();},jump:async target=>{const pdfPage=await app.pdfDocument.getPage(target.page);const box=pdfPage.view;app.page=target.page;app.pdfViewer.scrollPageIntoView({pageNumber:target.page,destArray:[null,{name:'XYZ'},box[0]+target.x,box[3]-target.y,null]});
+ const paint=()=>{const view=app.pdfViewer.getPageView(target.page-1);const a=view.viewport.convertToViewportPoint(box[0]+target.x,box[3]-target.y),b=view.viewport.convertToViewportPoint(box[0]+target.x+(target.width||160),box[3]-target.y-(target.height||16));const marker=document.createElement('div');marker.setAttribute('aria-label','SyncTeX 定位位置');marker.style.cssText='position:absolute;pointer-events:none;border:2px solid #2563eb;background:#2563eb22;z-index:50';Object.assign(marker.style,{left:Math.min(a[0],b[0])+'px',top:Math.min(a[1],b[1])+'px',width:Math.max(10,Math.abs(b[0]-a[0]))+'px',height:Math.max(10,Math.abs(b[1]-a[1]))+'px'});view.div.append(marker);setTimeout(()=>marker.remove(),4000);};
+ const view=app.pdfViewer.getPageView(target.page-1);if(view.renderingState===3)paint();else{const rendered=event=>{if(event.pageNumber!==target.page)return;app.eventBus.off('pagerendered',rendered);paint();};app.eventBus.on('pagerendered',rendered);}
+ }};
+ document.addEventListener('DOMContentLoaded',()=>{
+  const client=document.createElement('script');client.src='/research-client.js';client.onload=()=>{const script=document.createElement('script');script.src='/research-pdf.js';document.body.append(script);};document.body.append(client);
+ });
  window.addEventListener('beforeunload',event=>{if(dirty||saving){event.preventDefault();event.returnValue='';}else event.stopImmediatePropagation();},{capture:true});
- window.addEventListener('pagehide',()=>{disposed=true;parent.document.removeEventListener('webviewerloaded',configure);document.removeEventListener('webviewerloaded',configure);app?.pdfLoadingTask?.destroy();pdfWorker?.terminate();window.fetch=rawFetch;},{once:true});
+ window.addEventListener('pagehide',()=>{rememberView();disposed=true;parent.document.removeEventListener('webviewerloaded',configure);document.removeEventListener('webviewerloaded',configure);app?.pdfLoadingTask?.destroy();pdfWorker?.terminate();window.fetch=rawFetch;},{once:true});
 })();`;
 export async function registerPdfViewer(app,Response){
  const distribution=JSON.parse(await readFile(resourceURL('assets/pdfjs/distribution.json'),'utf8'));
@@ -158,7 +214,7 @@ export async function registerPdfViewer(app,Response){
   if(!/^(build|web)\//.test(file)||file.includes('..')||file.includes('\\'))continue;
   app.page('/pdfjs/'+file,async()=>{
    let body=await readFile(resourceURL('assets/pdfjs/'+file));
-   if(file==='web/viewer.html')body=body.toString().replace('<script src="../build/pdf.mjs" type="module"></script>','').replace('<script src="viewer.mjs" type="module"></script>','<link rel="stylesheet" href="/pdf/bridge.css"><script src="/pdf/bridge.js"></script>').replace('<div id="outerContainer">',pdfReaderChrome+'<div id="outerContainer">');
+   if(file==='web/viewer.html')body=body.toString().replace('<script src="../build/pdf.mjs" type="module"></script>','').replace('<script src="viewer.mjs" type="module"></script>','<link rel="stylesheet" href="/pdf/bridge.css"><link rel="stylesheet" href="/research-ai.css"><link rel="stylesheet" href="/research-reader.css"><script src="/pdf/bridge.js"></script>').replace('<div id="outerContainer">',pdfReaderChrome+'<div id="outerContainer">');
    return new Response(body,{contentType:mime[file.split('.').pop()]||'application/octet-stream',headers:{'Cache-Control':'no-cache'}});
   });
  }
@@ -166,5 +222,6 @@ export async function registerPdfViewer(app,Response){
  app.page('/pdf/bridge.css',()=>new Response(pdfBridgeCSS,{contentType:'text/css'}));
  app.api('/pdf/document',async input=>{try{const result=await readPdfDocument(input);return new Response(result.data,{contentType:'application/pdf',headers:{'X-Pdf-Session':result.id,'Cache-Control':'no-store'}});}catch(error){return new Response(JSON.stringify({error:error.message}),{status:400,contentType:'application/json'});}});
  app.api('/pdf/translate',async input=>{try{return await translateSelection(input);}catch(error){return new Response(JSON.stringify({error:error.message}),{status:400,contentType:'application/json'});}});
+ app.api('/pdf/check',async input=>{try{return await checkPdfDocument(input);}catch(error){return new Response(JSON.stringify({error:error.message}),{status:409,contentType:'application/json'});}});
  app.api('/pdf/save',async input=>{try{return await savePdfDocument(input);}catch(error){return new Response(JSON.stringify({error:error.message}),{status:409,contentType:'application/json'});}});
 }

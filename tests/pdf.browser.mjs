@@ -5,12 +5,13 @@ import {spawn} from 'node:child_process';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {startWebUi,preparePanel} from '../plugin/sidecars/panel/web-ui.mjs';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const temp=await mkdtemp(join(tmpdir(),'agcf-pdf-browser-')),profile=join(temp,'profile');
 // Isolate configuration: never send fixture text to the user's real provider.
 for(const key of ['AGCF_TRANSLATE_URL','AGCF_TRANSLATE_MODEL','AGCF_TRANSLATE_API_KEY'])delete process.env[key];
 process.env.AGCF_ZOTERO_PROFILE=temp;
+process.env.AGCF_RESEARCH_DATA_DIR=join(temp,'research-state');
+const {startWebUi,preparePanel}=await import('../plugin/sidecars/panel/web-ui.mjs');
 const file=join(temp,'PDF 标注 #1%?.pdf');
 function fixture(){
  const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> /XObject << /Image 6 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
@@ -42,7 +43,7 @@ try{
  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);m.error?p.reject(m.error):p.resolve(m.result);}}else if(m.method==='Page.frameNavigated'&&!m.params.frame.parentId){navigation++;}else if(m.method==='Page.javascriptDialogOpening'){dialogs.push(m.params.type);void send('Page.handleJavaScriptDialog',{accept:true});}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);};await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
  await writeFile(join(temp,'not-a-pdf.txt'),'not a PDF');preparePanel({mode:'pdf',path:temp});await send('Page.navigate',{url:origin+'/pdf?token=test'});
  await wait(`${shadow}?.querySelector('h2')?.textContent==='选择 PDF 文件'`);assert.equal(await evaluate(`${shadow}.querySelector('main').textContent.includes('Git')`),false);assert.equal(await evaluate(`${shadow}.querySelector('main').textContent.includes('not-a-pdf.txt')`),false);
- await evaluate(`(()=>{const root=${shadow};const filter=root.querySelector('input[aria-label=\"筛选 PDF 文件名\"]');filter.value='PDF 标注';filter.dispatchEvent(new Event('input'));root.querySelector('.list button').click();})()`);await ready();console.log('PASS PDF directory picker shows only PDFs and folders, no Git entry, and opens the selected document');
+ await evaluate(`(()=>{const root=${shadow};const filter=root.querySelector('input[aria-label=\"筛选 PDF 文件名\"]');filter.value='PDF 标注';filter.dispatchEvent(new Event('input'));root.querySelector('.list button').click();})()`);await ready();await wait('document.querySelectorAll("#agcf-shell-window-actions button").length===2');console.log('PASS PDF directory picker shows only PDFs and folders, no Git entry, and opens the selected document');
  assert.equal(await evaluate('pdfWindow.PDFViewerApplication.pagesCount'),1);
  assert.equal(await evaluate(`pdfWindow.document.querySelector('#editorHighlight').hidden`),false);
  assert.equal(await evaluate(`pdfWindow.document.querySelector('#editorFreeText').hidden`),false);
@@ -88,12 +89,21 @@ try{
   const figurePixels=await evaluate(`(()=>{const c=pdfWindow.PDFViewerApplication.pdfViewer.getPageView(${page-1}).div.querySelector('canvas');const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let colored=0;for(let i=0;i<p.length;i+=4)if(p[i+2]>p[i]+12&&p[i+2]>150||p[i]>p[i+1]+10&&p[i+1]>p[i+2]+20&&p[i+1]>120)colored++;return colored;})()`);assert.ok(figurePixels>1000,'real PDF figure must contain blue/orange image pixels, not only captions');console.log('REAL_FIGURE_PIXELS '+figurePixels);
   const shot=await send('Page.captureScreenshot',{format:'png'});await writeFile(process.env.AGCF_PDF_SCREENSHOT||'/private/tmp/agcf-pdfjs-real.png',Buffer.from(shot.data,'base64'));
  }
+
+ for(const width of [1920,960,480,257]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});await delay(100);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#agcf-shell-window-actions button')].map(button=>button.textContent)`),['原生','移出']);
+  assert.ok(await evaluate(`(()=>{const buttons=[...document.querySelectorAll('#agcf-shell-window-actions button')];return buttons.every(button=>{const r=button.getBoundingClientRect();return r.width>20&&r.left>=0&&r.right<=innerWidth&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===button;});})()`),'standalone window actions must stay visible and clickable');
+ }
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
+ const actionChecks=await evaluate(`(async()=>{const native=document.querySelector('#agcf-shell-window-actions button'),popout=document.querySelector('#agcf-pdf-detach');const oldRpc=window.__agcfPanelRpc,oldMove=window.__agcfOpenPdfWindow;let opened,moved;try{window.__agcfPanelRpc=async(method,args)=>{opened={method,args};};window.__agcfOpenPdfWindow=async reading=>{moved=reading;};await native.onclick();await popout.onclick();return {native:opened?.method==='readerAction'&&opened.args[0].action==='native',moved:moved?.path===pdfWindow.__agcfPdf.path};}finally{window.__agcfPanelRpc=oldRpc;window.__agcfOpenPdfWindow=oldMove;}})()`);
+ assert.deepEqual(actionChecks,{native:true,moved:true});console.log('PASS standalone PDF native/pop-out header stays visible at 1920/960/480/257px and both actions route to the current file');
  const redesignShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-redesign.png',Buffer.from(redesignShot.data,'base64'));
  await send('Emulation.setDeviceMetricsOverride',{width:257,height:900,deviceScaleFactor:1,mobile:false});await delay(100);assert.ok(await evaluate(`(()=>{const doc=pdfWindow.document;return [...doc.querySelectorAll('[data-agcf-pdf-mode]')].every(b=>{const r=b.getBoundingClientRect();return r.width>20&&r.x>=0&&r.right<=pdfWindow.innerWidth;});})()`));console.log('PASS all five labelled PDF tools remain visible in a 257px sidebar');
  await evaluate(`(()=>{const doc=pdfWindow.document;const span=doc.querySelector('.textLayer span'),range=doc.createRange();range.selectNodeContents(span);const selection=pdfWindow.getSelection();selection.removeAllRanges();selection.addRange(range);doc.dispatchEvent(new Event('selectionchange'));doc.getElementById('agcf-pdf-translate').click();})()`);
  await wait(`!pdfWindow.document.getElementById('agcf-pdf-translate').disabled`);
  assert.ok(await evaluate(`!pdfWindow.document.getElementById('agcf-pdf-translation').hidden`));
- assert.ok(await evaluate(`pdfWindow.document.getElementById('agcf-pdf-translation').textContent.includes('Zotero 翻译配置')`));
+ assert.ok(await evaluate(`pdfWindow.document.getElementById('agcf-pdf-translation').textContent.includes('Zotero')`));
  await evaluate(`pdfWindow.document.getElementById('agcf-pdf-translation-close').click()`);
  assert.ok(await evaluate(`pdfWindow.document.getElementById('agcf-pdf-translation').hidden`));
  console.log('PASS selection translation opens, reports missing configuration and closes in narrow sidebar');
@@ -109,6 +119,7 @@ try{
  window.__antigravityActiveFilePath=()=>'/tmp/paper-380.pdf';window.opened=[];window.__agcfWorkbench={openPdf:path=>opened.push(path)};window.__antigravityToolkitCore={pathToCanonicalFileUri:path=>'file://'+path,getOpenFileFn:()=>path=>window.lastNative=path};})()`);
  await evaluate(await readFile(new URL('../core/cross_project_tree.js',import.meta.url),'utf8'));
  await wait(`document.querySelector('.agcf-native-locate')&&document.querySelector('.agcf-reader-switch')`);
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('.agcf-reader-switch button')].map(button=>button.textContent)`),['增强']);
  assert.equal(await evaluate(`document.querySelector('.agcf-native-locate').textContent`),'');assert.equal(await evaluate(`document.querySelector('.agcf-native-locate').getAttribute('aria-label')`),'定位当前文件');
  await evaluate(`window.__agcfRevealCurrentFile()`);assert.equal(await evaluate(`document.querySelector('.agcf-file-located').textContent`),'file 380');assert.ok(await evaluate('expanded.length>0'));console.log('PASS crosshair locator reveals current file outside virtualized viewport');
  assert.deepEqual(await evaluate('opened'),[]);await evaluate(`document.querySelector('.agcf-reader-switch button:last-child').click()`);assert.deepEqual(await evaluate('opened'),['/tmp/paper-380.pdf']);

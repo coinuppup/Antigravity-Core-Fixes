@@ -1,0 +1,21 @@
+{
+  "name": "antigravity-core-fixes-research",
+  "version": "1.1.0",
+  "description": "Internal Core Fixes research workbench, PDF review and AI runtime",
+  "type": "module",
+  "keywords": [
+    "antigravity",
+    "pdf",
+    "preview",
+    "latex",
+    "sidecar"
+  ],
+  "author": "axiomfab",
+  "license": "MIT",
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "^1.8.0",
+    "@earendil-works/pi-ai": "^1.8.0",
+    "pdf-lib": "^1.17.1"
+  },
+  "private": true
+}

@@ -13,6 +13,7 @@ from runtime_policy import runtime_audit, harden_dashboard
 from proxy_clients import Selection, select_client_proxy, ensure_clash_running
 import proxy_fallback
 from tempfile import NamedTemporaryFile, TemporaryDirectory
+from runtime_connections import prepare_settings, ensure_dependencies, mount_mcp, runtime_environment, settings_path
 
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -85,12 +86,16 @@ def installed():
 def install():
     replace = installed()
     current_config()
+    connections = prepare_settings(SOURCE, CONFIG_ROOT)
     if managed_source_link():
         # Preserve the single reviewed source tree instead of restoring copies.
         settings = SOURCE / '.local' / PLUGIN_NAME / 'runtime-settings.json'
         if not settings.exists():
             settings.parent.mkdir(parents=True, exist_ok=True)
             settings.write_text(json.dumps({'pythonExecutable': sys.executable}, ensure_ascii=False), encoding='utf-8')
+        research_panel = SOURCE / 'plugin' / 'sidecars' / 'panel'
+        ensure_dependencies(research_panel, connections)
+        mount_mcp(SOURCE, DESTINATION, connections, linked=True)
         set_enabled(True)
         return
     PLUGINS.mkdir(parents=True, exist_ok=True)
@@ -104,6 +109,10 @@ def install():
         (staging / 'runtime').mkdir()
         shutil.copy2(SOURCE / 'plugin' / 'runtime' / 'navigation.cjs', staging / 'runtime' / 'navigation.cjs')
         shutil.copy2(SOURCE / 'plugin' / 'panel.json', staging / 'plugin.json')
+        shutil.copy2(SOURCE / 'plugin' / 'mcp_config.json', staging / 'mcp_config.json')
+        research_panel = staging / 'sidecars' / 'panel'
+        ensure_dependencies(research_panel, connections)
+        mount_mcp(SOURCE, staging, connections)
         shutil.copy2(SOURCE / 'plugin' / 'runtime-capabilities.json', staging / 'runtime-capabilities.json')
         shutil.copy2(SOURCE / 'plugin' / 'README.md', staging / 'README.md')
         (staging / 'runtime-settings.json').write_text(json.dumps({'pythonExecutable': sys.executable}, ensure_ascii=False), encoding='utf-8')
@@ -300,6 +309,15 @@ def launch(bridge=True, system_proxy=False, client_proxy=False, _prepared_proxy=
     options = {'creationflags': getattr(subprocess, 'DETACHED_PROCESS', 8) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 512)} if sys.platform == 'win32' else {'start_new_session': True}
     proxy = _prepared_proxy if _prepared_proxy is not None else _selected_proxy(system_proxy, client_proxy)
     env = launch_environment(proxy=proxy)
+    if env.get('PATH') and settings_path().is_file():
+        env = runtime_environment(env)
+        if sys.platform == 'darwin':
+            index = command.index('--args') if '--args' in command else len(command)
+            forwarded = []
+            for key in ('PATH', 'PDF_AI_PYTHON_BIN', 'ZOTERO_STORAGE_DIR'):
+                if env.get(key):
+                    forwarded += ['--env', key + '=' + env[key]]
+            command = command[:index] + forwarded + command[index:]
     if (system_proxy or client_proxy) and sys.platform == 'darwin':
         command = mac_proxy_command(command, env)
     subprocess.Popen(
@@ -321,7 +339,7 @@ def launch(bridge=True, system_proxy=False, client_proxy=False, _prepared_proxy=
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native', 'restart', 'check-proxy'))
+    parser.add_argument('action', choices=('remount', 'install', 'enable', 'disable', 'uninstall', 'status', 'audit', 'harden-dashboard', 'launch', 'launch-native', 'restart', 'check-proxy'))
     network = parser.add_mutually_exclusive_group()
     network.add_argument('--client-proxy', action='store_true', help='识别 Veee/Clash 代理并优先 Veee；配合 --auto-clash 启用单次回退')
     network.add_argument('--system-proxy', action='store_true', help='为本次 macOS/Windows 启动沿用当前系统 HTTP/HTTPS/SOCKS 代理；不改系统和账号配置')
@@ -349,7 +367,7 @@ def main():
         if action in ('launch', 'launch-native'):
             launch(bridge=action == 'launch', system_proxy=arguments.system_proxy, client_proxy=arguments.client_proxy)
             return 0
-        if action == 'install':
+        if action in ('install', 'remount'):
             install()
         elif action == 'uninstall':
             uninstall()

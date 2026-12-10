@@ -1,0 +1,2 @@
+# Preserve upstream bundled library formatting and collapse vendor diffs.
+plugin/sidecars/panel/research/workspace/lib/** linguist-vendored -whitespace

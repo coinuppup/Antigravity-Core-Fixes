@@ -31,3 +31,28 @@
 - `assets/pdfjs/` 原样离线分发引擎、Worker、通用阅读器、语言资源、字体和解码器；仅去掉源码映射和示例 PDF。发行包摘要和资源清单见 `assets/pdfjs/distribution.json`。
 - 上游源码未改动；服务时向 viewer.html 注入本插件单独维护的 `pdf-viewer.mjs` 桥接脚本与样式。保存与文件冲突保护由 `pdf-documents.mjs` 实现。
 - Zotero Reader（https://github.com/zotero/reader ，AGPL-3.0）仅作功能参考，没有复制其代码或修改 Zotero 数据库。
+
+## Workspace Files v2.0.0 migration
+
+Research workbench, PDF annotation, SyncTeX and AI logic is adapted from the user-supplied Antigravity-Workspace-Files-v2.0.0 release. Original PDF Reviewer author axiomfab, MIT. Bundled dependency notices follow.
+
+# Third-Party Notices & Attributions
+
+This bundle combines custom Antigravity plugin extensions with the following upstream open-source projects and bundled offline frontend assets:
+
+1. **PDF Reviewer for AGY (`plugins/pdf-reviewer`)**
+   - Upstream origin: `axiomfab/pdf-reviewer` (https://github.com/axiomfab/pdf-reviewer)
+   - License: MIT
+   - Runtime npm dependencies (`package.json`): `@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`, `pdf-lib`
+2. **PDF.js** (bundled in `plugins/pdf-reviewer/sidecars/panel/lib/`) — Apache License 2.0
+3. **KaTeX & KaTeX Fonts** — MIT License
+4. **JSZip** — MIT / GPLv3 dual-licensed (used under MIT)
+5. **docx-preview** — Apache License 2.0
+6. **SheetJS (`xlsx`)** — Apache License 2.0
+7. **PptxViewJS** — Bundled offline PPTX viewer library
+8. **Mermaid** — MIT License
+9. **Google Sans Flex / Google Sans Code fonts** — Open Font License / Google Fonts offline woff2 subset
+
+## pywebview
+
+The optional plugin-owned native workbench window uses pywebview 6.2.1 (BSD-3-Clause), installed in a machine-local isolated Python runtime. Project: https://github.com/r0x0r/pywebview. macOS uses Cocoa WKWebView; Windows uses Edge WebView2.

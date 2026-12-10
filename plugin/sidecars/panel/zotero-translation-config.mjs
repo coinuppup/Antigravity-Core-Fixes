@@ -1,5 +1,7 @@
+import {resolveZoteroProfile} from './zotero-profile.mjs';
+import {readConnections} from './connection-settings.mjs';
 /* Read only persisted translation preferences; never evaluate prefs.js. */
-import {readFile} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 export function parsePrefs(source){
@@ -32,10 +34,13 @@ export function profileFromIni(source,base){
  const profile=profiles.find(p=>p.Default==='1')||(profiles.length===1?profiles[0]:null);
  if(!profile)throw Error('无法确定 Zotero 默认配置目录。');return profile.IsRelative==='1'?resolve(base,profile.Path):profile.Path;
 }
-export async function loadZoteroTranslationConfig({env=process.env,read=readFile,home=homedir(),platform=process.platform}={}){
- try{
-  const base=platform==='darwin'?join(home,'Library','Application Support','Zotero'):platform==='win32'?join(env.APPDATA||join(home,'AppData','Roaming'),'Zotero','Zotero'):join(home,'.zotero','zotero');
-  const profile=env.AGCF_ZOTERO_PROFILE||profileFromIni(await read(join(base,'profiles.ini'),'utf8'),base);
-  return configFromPrefs(parsePrefs(await read(join(profile,'prefs.js'),'utf8')));
- }catch(error){if(error.code)throw Error('无法读取 Zotero 翻译配置，请检查本机 Zotero 配置目录。');throw error;}
+export async function loadZoteroTranslationConfig(options={}) {
+ try {return loadZoteroTranslationConfigSync(options);}catch(error){if(error.code && error.code!=='ZOTERO_PROFILE')throw Error('无法读取 Zotero 翻译配置，请重新选择配置。');throw error;}
+}
+
+// Discovery uses Zotero's profile registry; custom choices stay machine-local.
+export function loadZoteroTranslationConfigSync({env=process.env,read=readFileSync,home=homedir(),platform=process.platform,configuredProfile}={}) {
+ const configured=configuredProfile===undefined?readConnections().zoteroProfile:configuredProfile;
+ const profile=resolveZoteroProfile({env,home,platform,configured});
+ return configFromPrefs(parsePrefs(read(join(profile,'prefs.js'),'utf8')));
 }

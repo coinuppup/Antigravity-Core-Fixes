@@ -1,5 +1,6 @@
+import {configureAgentDelivery,configureHostActionDelivery,sendAgentContext} from './agent-context.mjs';
 import {createNativePdfRepair} from './native-pdf-repair.mjs';
-import {readReaderSettings,readerIntegrationState} from './reader-settings.mjs';
+import {readReaderSettings,readerIntegrationState,acknowledgeChatQuote} from './reader-settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -17,7 +18,7 @@ const profile = process.platform === 'win32'
   : join(homedir(), 'Library', 'Application Support', 'Antigravity');
 const binding = '__agcfCall_' + randomUUID().replaceAll('-', '');
 const assets = new Set(['jszip.min.js', 'xlsx.full.min.js', 'docx-preview.min.js', 'PptxViewJS.min.js']);
-const modules = await Promise.all(['desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js']
+const modules = await Promise.all(['agent_composer.js','desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js']
   .map(name => readFile(resourceURL('core/' + name), 'utf8')));
 // Parent UI modules and workspace ownership reload with official sidecar pages.
 const sessions = new Map();
@@ -48,7 +49,9 @@ function rendererBridge(name, origin) {
   const api = Object.freeze({
     preparePanel: request => call('preparePanel', request),
     getReaderSettings: () => call('getReaderSettings'),
+    sendToAgent: payload => call('sendToAgent',payload),
     readerIntegrationState: id => call('readerIntegrationState',id),
+    acknowledgeChatQuote: (id,quoteId) => call('acknowledgeChatQuote',id,quoteId),
     inspectFile: path => call('inspectFile', path),
     resolveLinkPath: path => call('resolveLinkPath', path),
     gitRead: request => call('gitRead', request),
@@ -88,7 +91,7 @@ function rendererBridge(name, origin) {
       else request.resolve(value);
     },
     dispose() {
-      for (const cleanup of ['__agcfPdfIntegrationCleanup','__agcfWorkbenchCleanup', '__agCrossProjectTreeCleanup', '__antigravityOfficeRouterCleanup', '__antigravityChatEnhancerCleanup']) {
+      for (const cleanup of ['__agcfAgentComposerCleanup','__agcfPdfIntegrationCleanup','__agcfWorkbenchCleanup', '__agCrossProjectTreeCleanup', '__antigravityOfficeRouterCleanup', '__antigravityChatEnhancerCleanup']) {
         try { window[cleanup]?.(); } catch {}
       }
       for (const request of pending.values()) {
@@ -113,10 +116,28 @@ async function evaluate(session, context, expression) {
   return reply.result?.value;
 }
 
+async function deliverToBoundComposer(request,method){
+ const candidates=[];
+ for(const session of sessions.values()){
+  const context=session.mounted;if(!context)continue;
+  try{const state=await evaluate(session,context,'window.__agcfAgentComposer?.state()');if(state?.conversationId===request.conversationId)candidates.push({session,context,...state});}catch{}
+ }
+ candidates.sort((a,b)=>Number(b.ready)-Number(a.ready)||Number(b.focused)-Number(a.focused));
+ if(!candidates.length)return {ok:false,error:'原对话未打开，请在反重力中打开该对话后重试。'};
+ const {session,context}=candidates[0];
+ if(session.mounted!==context)return {ok:false,error:'原宿主连接已更换，请重试。'};
+ const reply=await session.renderer.send('Runtime.evaluate',{expression:'window.__agcfAgentComposer.'+method+'('+JSON.stringify(request)+')',uniqueContextId:context.uniqueId,awaitPromise:true,returnByValue:true});
+ if(reply.exceptionDetails)return {ok:false,error:'原宿主未接受操作，请重试。'};
+ if(reply.result?.value?.ok)await session.renderer.send('Page.bringToFront').catch(()=>{});
+ return reply.result?.value;
+}
+configureAgentDelivery(request=>deliverToBoundComposer(request,'insert'));
+configureHostActionDelivery(request=>deliverToBoundComposer(request,'hostAction'));
+
 async function handleCall(session, event) {
   const current = session.mounted;
   if (!current || event.name !== binding || event.executionContextId !== current.id
-      || event.payload.length > 30000 || session.requests >= 8) return;
+      || event.payload.length > 100000 || session.requests >= 8) return;
   let request;
   try { request = JSON.parse(event.payload); } catch { return; }
   if (!Number.isSafeInteger(request?.id) || !Array.isArray(request.args) || request.args.length > 4) return;
@@ -136,8 +157,10 @@ async function handleCall(session, event) {
       const source = await readFile(resourceURL('assets/' + asset), 'utf8');
       await evaluate(session, current, source + '\n;void 0;');
       }
+    } else if(request.method === 'sendToAgent') { const state=await evaluate(session,current,'window.__agcfAgentComposer.state()');value=await sendAgentContext(request.args[0],state.conversationId);
     } else if(request.method === 'getReaderSettings') { value=await readReaderSettings();
     } else if(request.method === 'readerIntegrationState') { value=await readerIntegrationState(request.args[0]||'');
+    } else if(request.method === 'acknowledgeChatQuote') { value=acknowledgeChatQuote(request.args[0]||'',request.args[1]);
     } else if(request.method === 'preparePanel') {
       if(!webUi)throw Error('原生插件视图尚未启动，请刷新插件列表。');
       value=preparePanel(request.args[0]);

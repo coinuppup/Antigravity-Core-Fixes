@@ -9,4 +9,17 @@ export function saveReaderSettings(input,file=path()){const patch=validateSettin
 const commands=new Map(),activePdfs=new Map();
 export function rememberActivePdf(id,path){activePdfs.set(id,path);while(activePdfs.size>64)activePdfs.delete(activePdfs.keys().next().value);}
 export function readerCommand(id,request){if(!['native','locate'].includes(request?.action)||typeof request.path!=='string'||request.path.length>8192||request.path.includes('\0')||!(/^(?:[a-z]:[\\/]|\/)/i.test(request.path)))throw Error('阅读器操作无效');commands.set(id,request);while(commands.size>64)commands.delete(commands.keys().next().value);return {queued:true};}
-export async function readerIntegrationState(id){const settings=await readReaderSettings(),command=commands.get(id);commands.delete(id);return {settings,command,activePdf:activePdfs.get(id)};}
+export async function readerIntegrationState(id){const settings=await readReaderSettings(),command=commands.get(id);commands.delete(id);readerHeartbeats.set(id,Date.now());const queue=quoteCommands.get(id)||[];while(queue.length && Date.now()-queue[0].created>5*60*1000)queue.shift();const pending=queue[0];return {settings,command,activePdf:activePdfs.get(id),quote:pending?.text,quoteId:pending?.id};}
+
+const quoteCommands=new Map(),readerHeartbeats=new Map();
+export function queueChatQuote(id,text){
+ if(typeof text!=='string'||!text.trim()||text.length>64000)throw Error('引用内容无效或过长。');
+ if(Date.now()-(readerHeartbeats.get(id)||0)>6000)return {ok:false,mode:'clipboard'};
+ const queue=quoteCommands.get(id)||[];if(queue.length>=16)throw Error('待处理引用较多，请先回到对话处理。');const quoteId=randomUUID();queue.push({id:quoteId,text,created:Date.now()});quoteCommands.set(id,queue);while(quoteCommands.size>64)quoteCommands.delete(quoteCommands.keys().next().value);return {ok:true,mode:'queued',quoteId};
+}
+
+export function acknowledgeChatQuote(id,quoteId){
+ const queue=quoteCommands.get(id)||[];
+ if(queue[0]?.id!==quoteId)return {ok:false};
+ queue.shift();if(!queue.length)quoteCommands.delete(id);return {ok:true};
+}

@@ -2,6 +2,6 @@
   "name": "antigravity-core-fixes-panel",
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "displayName": "Antigravity Core Fixes",
-  "description": "统一文件、PDF、Git 与设置入口；支持原生/增强 PDF 切换、标注翻译和 Workspaces 当前文件定位。",
-  "version": "1.6.0"
+  "description": "统一文件、增强 PDF、科研工作台、Git 与连接设置，支持批注 MCP、SyncTeX 和文献精读。",
+  "version": "1.7.0"
 }

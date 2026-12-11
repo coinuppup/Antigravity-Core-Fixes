@@ -300,6 +300,46 @@
     }
   }
 
+  // Some authoring tools place text boxes against the slide edge. Browser font
+  // metrics can extend their last line past that edge, so expand only the
+  // in-memory preview page. The PPTX on disk is never rewritten.
+  async function preparePptxPreview(bytes) {
+    const original = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    if (!window.JSZip || typeof DOMParser === 'undefined') return {buffer:original,padded:false};
+    try {
+      const zip = await window.JSZip.loadAsync(original);
+      const presentationFile = zip.file('ppt/presentation.xml');
+      if (!presentationFile) return {buffer:original,padded:false};
+      const parser = new DOMParser();
+      const presentation = parser.parseFromString(await presentationFile.async('string'),'application/xml');
+      const pNs = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+      const aNs = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+      const size = presentation.getElementsByTagNameNS(pNs,'sldSz')[0];
+      const height = Number(size?.getAttribute('cy'));
+      if (!Number.isFinite(height) || height <= 0) return {buffer:original,padded:false};
+      let bottom = 0;
+      for (const name of Object.keys(zip.files)) {
+        if (!/^ppt\/slides\/slide\d+\.xml$/.test(name)) continue;
+        const slide = parser.parseFromString(await zip.file(name).async('string'),'application/xml');
+        for (const shape of slide.getElementsByTagNameNS(pNs,'sp')) {
+          if (!shape.getElementsByTagNameNS(aNs,'t').length) continue;
+          const transform = shape.getElementsByTagNameNS(aNs,'xfrm')[0];
+          const off = transform?.getElementsByTagNameNS(aNs,'off')[0];
+          const ext = transform?.getElementsByTagNameNS(aNs,'ext')[0];
+          const edge = Number(off?.getAttribute('y')) + Number(ext?.getAttribute('cy'));
+          if (off && ext && Number.isFinite(edge)) bottom = Math.max(bottom,edge);
+        }
+      }
+      if (bottom < height * .96) return {buffer:original,padded:false};
+      size.setAttribute('cy',String(Math.ceil(Math.max(height,bottom) + height * .08)));
+      zip.file('ppt/presentation.xml',new XMLSerializer().serializeToString(presentation));
+      return {buffer:await zip.generateAsync({type:'arraybuffer',compression:'DEFLATE',compressionOptions:{level:1}}),padded:true};
+    } catch (error) {
+      console.warn('[OfficeRouter] PPTX preview padding unavailable',error);
+      return {buffer:original,padded:false};
+    }
+  }
+
   function unmountOfficeHost() {
     _currentHost?.__agPreviewCleanup?.();
     _lastMountedPath = null;
@@ -829,21 +869,24 @@
       return;
     }
 
+    const preview = await preparePptxPreview(bytes);
+
     host.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;z-index:50;overflow:hidden;background:#f0f2f5;display:flex;flex-direction:column;box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;';
     host.innerHTML = `
       <div style="height:44px;background:#ffffff;border-bottom:1px solid #e0e0e0;display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:#1f1f1f;flex-shrink:0;">
         <div style="display:flex;align-items:center;gap:10px;">
           <span style="font-size:16px;">📽️</span>
-          <span style="font-weight:600;font-size:13px;color:#f28b82;">${escapeHtml(fileName)}</span>
+          <span style="font-weight:600;font-size:13px;color:#b3261e;">${escapeHtml(fileName)}</span>
+          ${preview.padded ? '<span title="仅在预览中补足底边距；原始 PPTX 未修改" style="font-size:11px;color:#5f6368;">已补足底边距</span>' : ''}
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <button id="pptx-zoom-out" title="缩小" style="background:#f8f9fa;border:1px solid #dadce0;color:#1f1f1f;padding:4px 9px;border-radius:4px;cursor:pointer;font-size:14px;">−</button>
-          <span id="pptx-zoom-level" style="min-width:44px;text-align:center;font-size:12px;color:#e8eaed;">100%</span>
+          <span id="pptx-zoom-level" style="min-width:44px;text-align:center;font-size:12px;color:#3c4043;">100%</span>
           <button id="pptx-zoom-in" title="放大" style="background:#f8f9fa;border:1px solid #dadce0;color:#1f1f1f;padding:4px 9px;border-radius:4px;cursor:pointer;font-size:14px;">＋</button>
           <button id="pptx-zoom-fit" title="适合窗口" style="background:#f8f9fa;border:1px solid #dadce0;color:#1f1f1f;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:12px;">适合</button>
           <span style="width:1px;height:20px;background:#3c4043;margin:0 4px;"></span>
           <button id="pptx-prev" style="background:#f8f9fa;border:1px solid #dadce0;color:#1f1f1f;padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px;">◀ 上一页</button>
-          <span id="pptx-page-info" style="font-size:12px;color:#9aa0a6;">第 <b style="color:#fff;" id="pptx-curr">1</b> / <span id="pptx-total">--</span> 页</span>
+          <span id="pptx-page-info" style="font-size:12px;color:#5f6368;">第 <b style="color:#202124;" id="pptx-curr">1</b> / <span id="pptx-total">--</span> 页</span>
           <button id="pptx-next" style="background:#f8f9fa;border:1px solid #dadce0;color:#1f1f1f;padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px;">下一页 ▶</button>
         </div>
       </div>
@@ -857,7 +900,7 @@
     const viewer = new PptxViewJS.PPTXViewer({ canvas, autoChartRerenderDelayMs: 0 });
 
     try {
-      await viewer.loadFile(bytes.buffer);
+      await viewer.loadFile(preview.buffer);
       if (!host.isConnected) { viewer.destroy?.(); return; }
       const slideSize = viewer.presentation?.slideSize || {cx: 16, cy: 9};
       const aspect = (Number(slideSize.cx) > 0 && Number(slideSize.cy) > 0)
@@ -897,10 +940,12 @@
 
       host.querySelector('#pptx-prev').onclick = async () => {
         await viewer.previousSlide();
+        await renderZoom(zoom);
         host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
       };
       host.querySelector('#pptx-next').onclick = async () => {
         await viewer.nextSlide();
+        await renderZoom(zoom);
         host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
       };
       host.querySelector('#pptx-zoom-in').onclick = () => renderZoom(zoom * 1.25);
@@ -931,9 +976,11 @@
           e.preventDefault(); measureFit(); renderZoom(1);
         } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
           await viewer.nextSlide();
+          await renderZoom(zoom);
           host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
         } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
           await viewer.previousSlide();
+          await renderZoom(zoom);
           host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
         }
       };

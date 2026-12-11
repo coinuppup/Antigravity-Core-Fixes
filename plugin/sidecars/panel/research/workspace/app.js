@@ -1776,8 +1776,9 @@
     return {located:true};
   };
   window.__agcfRevealCurrentDocument=async()=>{
-    const focused=document.activeElement?.closest?.('.wf-pane');
-    const pid=ALL_PANE_IDS.find(id=>paneDom[id]?.pane===focused)||state.activePaneId;
+    // Tab and pane actions update activePaneId; keyboard focus can remain in
+    // the previous pane after a synthetic or accessibility-triggered click.
+    const pid=state.activePaneId;
     const tab=getActiveTab(pid);
     if(!tab||tab.isMemory)throw Error('请先选择要定位的本地文件标签。');
     return window.__agcfRevealFileInTree(tab.path);

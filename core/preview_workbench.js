@@ -64,7 +64,7 @@
       await api.preparePanel({mode:view,path,conversationId});
       // Reuse only the tab with this exact title; PDF and Git are separate.
       const existing=[...document.querySelectorAll('button,[role="tab"]')].find(node=>node.textContent.trim()===title && !node.matches('[role="menuitem"],[role="option"]') && !node.closest('[role="menu"],.ag-floating-files,[data-agcf-workbench]') && node.getBoundingClientRect().width>0);
-      if(existing){existing.click();return;}
+      if(existing){existing.click();dialog?.close();return;}
       const plus=document.querySelector('[data-testid="side-panel-new-tab-button"]');
       if(!plus)throw Error('请先打开右侧面板。');plus.click();
       let found=false,requestedPlugins=false;
@@ -76,8 +76,8 @@
         if(plugins&&!requestedPlugins){requestedPlugins=true;plugins.click();}
         await new Promise(resolve=>setTimeout(resolve,100));
       }
-      if(!found)throw Error('请在右侧 + 的 Plugins 中选择“'+title+'”；若未出现，请刷新插件列表。');
-    }catch(error){ensure();if(!dialog.open)dialog.show();pathInput.value=path||'';say(error.message);content.replaceChildren(el('p','原生标签入口暂未找到。可在右侧 + → Plugins 打开，或临时使用独立窗口。'),button('临时独立窗口',()=>{mode=view==='pdf'?'file':view;modeInput.value=mode;dialog.close();dialog.showModal();void load(path);}));}
+      if(!found)throw Error('插件标签未能自动打开，请重试或从工作台打开当前文件。');dialog?.close();
+    }catch(error){ensure();if(!dialog.open)dialog.show();pathInput.value=path||'';say(error.message);content.replaceChildren(el('p','插件标签暂时无法打开。可重试，或在临时窗口查看当前文件。'),button('重试打开插件标签',()=>void openNativePanel(view,path)),button('临时独立窗口',()=>{mode=view==='pdf'?'file':view;modeInput.value=mode;dialog.close();dialog.showModal();void load(path);}));}
     finally{launching=false;if(pendingLaunch){const next=pendingLaunch;pendingLaunch=null;void openNativePanel(next.view,next.path);}}
   }
   async function load(raw,remember=true){

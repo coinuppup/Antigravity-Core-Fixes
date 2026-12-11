@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Workspace Files</title>
+  <title>Core Fixes 工作台</title>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/wf-fonts.css?v=20261203_5">
   <link rel="stylesheet" href="/wf-styles.css?v=20261208_1">
@@ -14,38 +14,34 @@
       <div id="wf-split-container" class="wf-split-container split-none">
         <div id="wf-pane-a" class="wf-pane active-pane" data-pane="a">
           <div class="wf-tabbar">
-            <div id="wf-tabs-a" class="wf-tabs" role="tablist" aria-label="Primary open files"></div>
-            <button id="wf-tab-list-btn-a" class="wf-icon-btn wf-tab-list-btn" type="button" title="All open tabs" aria-label="All open tabs" style="display:none;">▾</button>
+            <div id="wf-tabs-a" class="wf-tabs" role="tablist" aria-label="主窗格打开的文件"></div>
+            <button id="wf-tab-list-btn-a" class="wf-icon-btn wf-tab-list-btn" type="button" title="查看所有打开的文件" aria-label="查看所有打开的文件" style="display:none;">▾</button>
             <div class="wf-tabbar-actions">
-              <button id="quick-open-btn" class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="a" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="Open file in pane A">
+              <button id="quick-open-btn" class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="a" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="在主窗格打开文件">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               </button>
               <button class="wf-icon-btn wf-pane-close-btn wf-pane-a-close-btn" data-close-pane="a" type="button" title="关闭此分栏（标签合并至剩余分栏）" aria-label="Close pane A">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
               </button>
               <span class="wf-tabbar-sep" aria-hidden="true"></span>
-              <button id="split-h-btn" class="wf-icon-btn" type="button" title="左右分屏" aria-label="Split left and right" aria-pressed="false">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></svg>
-              </button>
-              <button id="split-v-btn" class="wf-icon-btn" type="button" title="上下分屏" aria-label="Split top and bottom" aria-pressed="false">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/></svg>
-              </button>
-              <button id="split-layout-btn" class="wf-icon-btn" type="button" title="分栏布局 (Win11 贴靠：左主右二 / 左二右主 / 上主下二 / 上二下主 / 三列 / 三行 / 四宫格)" aria-label="Split layouts" aria-haspopup="true" aria-expanded="false">
+              <button id="split-h-btn" type="button" hidden aria-label="左右分栏"></button>
+              <button id="split-v-btn" type="button" hidden aria-label="上下分栏"></button>
+              <button id="split-layout-btn" class="wf-icon-btn" type="button" title="选择分栏布局：左右、上下或更多布局" aria-label="更多分栏布局" aria-haspopup="true" aria-expanded="false">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/><path d="M12 12h9"/></svg>
               </button>
-              <button id="wf-more-btn" class="wf-icon-btn wf-more-btn" type="button" title="工作台设置与引用工具 (Peek / Quote / Auto / 多行标签)" aria-label="Workbench tools & settings" aria-expanded="false">
+              <button id="wf-more-btn" class="wf-icon-btn wf-more-btn" type="button" title="工作台设置与引用工具 (Peek / Quote / Auto / 多行标签)" aria-label="工作台更多操作" aria-expanded="false">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
                 <span id="wf-more-dot" class="wf-more-dot" aria-hidden="true"></span>
               </button>
-              <button id="toggle-tree-btn" class="wf-icon-btn active" type="button" title="Toggle File Tree Sidebar" aria-label="Toggle file tree">
+              <button id="toggle-tree-btn" class="wf-icon-btn active" type="button" title="显示或隐藏文件树" aria-label="显示或隐藏文件树">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>
               </button>
             </div>
           </div>
 
           <div id="wf-subbar-a" class="wf-subbar">
-            <div id="subbar-breadcrumb-a" class="wf-breadcrumb" aria-label="File path navigation"></div>
-            <span id="subbar-info-a" class="wf-subbar-info">Select any file from the tree on the right</span>
+            <div id="subbar-breadcrumb-a" class="wf-breadcrumb" aria-label="文件路径"></div>
+            <span id="subbar-info-a" class="wf-subbar-info">从右侧文件树选择文件</span>
             <div id="subbar-controls-a" class="wf-subbar-controls"></div>
             <button id="subbar-refresh-a" class="wf-icon-btn wf-subbar-refresh" type="button" title="刷新当前文件（已开启自动检测更新）" aria-label="刷新当前文件" style="display:none;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -55,14 +51,10 @@
           <div id="wf-view-stack-a" class="wf-view-stack">
             <div id="wf-empty-stage-a" class="wf-empty-stage">
               <div class="wf-empty-card">
-                <div class="wf-empty-title">Workspace Files Workbench</div>
+                <div class="wf-empty-title">从文件开始</div>
                 <div class="wf-empty-desc">
-                  Click any file in the tree to preview or edit here:<br>
-                  • <code>.pdf</code> opens inline in full PDF Reviewer (Zoom, Annotations, SyncTeX, Translation)<br>
-                  • <code>.docx / .xlsx / .pptx / .svg / images</code> render offline with adaptive zoom<br>
-                  • <code>.tex / .py / .md / .json / text</code> support preview &amp; inline editing (<code>Ctrl+S</code>)<br>
-                  • Click <b>Split</b> in the top bar (or hold <code>Ctrl/Alt</code> when clicking a Markdown link) for side-by-side / top-bottom viewing<br>
-                  • Right-click any file or tab for <code>Copy Path</code>, <code>Open in Split Pane</code> &amp; <code>Reveal in File Explorer</code>
+                  从右侧文件树选择文件，或点击上方“+”打开本地文件与 Zotero PDF。<br>
+                  需要并排阅读时，使用上方的“分栏”。文件操作和引用位于文件行或标签菜单。
                 </div>
               </div>
             </div>
@@ -76,10 +68,10 @@
 
         <div id="wf-pane-b" class="wf-pane" data-pane="b">
           <div class="wf-tabbar">
-            <div id="wf-tabs-b" class="wf-tabs" role="tablist" aria-label="Secondary open files"></div>
-            <button id="wf-tab-list-btn-b" class="wf-icon-btn wf-tab-list-btn" type="button" title="All open tabs" aria-label="All open tabs" style="display:none;">▾</button>
+            <div id="wf-tabs-b" class="wf-tabs" role="tablist" aria-label="副窗格打开的文件"></div>
+            <button id="wf-tab-list-btn-b" class="wf-icon-btn wf-tab-list-btn" type="button" title="查看所有打开的文件" aria-label="查看所有打开的文件" style="display:none;">▾</button>
             <div class="wf-tabbar-actions">
-              <button class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="b" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="Open file in pane B">
+              <button class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="b" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="在副窗格打开文件">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               </button>
               <button id="split-swap-panes-btn" class="wf-icon-btn" type="button" title="Swap Primary &amp; Split Panes" aria-label="Swap split panes">
@@ -92,7 +84,7 @@
           </div>
 
           <div id="wf-subbar-b" class="wf-subbar">
-            <div id="subbar-breadcrumb-b" class="wf-breadcrumb" aria-label="File path navigation"></div>
+            <div id="subbar-breadcrumb-b" class="wf-breadcrumb" aria-label="文件路径"></div>
             <span id="subbar-info-b" class="wf-subbar-info">Ctrl/Alt 点击链接、拖入标签或从右侧文件树打开</span>
             <div id="subbar-controls-b" class="wf-subbar-controls"></div>
             <button id="subbar-refresh-b" class="wf-icon-btn wf-subbar-refresh" type="button" title="刷新当前文件（已开启自动检测更新）" aria-label="刷新当前文件" style="display:none;">
@@ -103,11 +95,10 @@
           <div id="wf-view-stack-b" class="wf-view-stack">
             <div id="wf-empty-stage-b" class="wf-empty-stage">
               <div class="wf-empty-card wf-empty-card-compact">
-                <div class="wf-empty-title">Split Pane Ready</div>
+                <div class="wf-empty-title">分栏已就绪</div>
                 <div class="wf-empty-desc">
-                  • Hold <code>Ctrl/Alt</code> while clicking a link in another pane to open it here (normal clicks open in the same pane)<br>
-                  • Click a file in the tree while this pane is focused, click <code>+</code> above, or drop a tab/file onto this pane<br>
-                  • Drag the divider between panes for any custom split ratio (double-click to reset <code>50%</code>)
+                  从文件树选择文件，点击本栏上方“+”，或把文件标签拖入此处。<br>
+                  拖动分隔线可调整宽度；双击分隔线恢复默认比例。
                 </div>
               </div>
             </div>
@@ -121,10 +112,10 @@
 
         <div id="wf-pane-c" class="wf-pane" data-pane="c">
           <div class="wf-tabbar">
-            <div id="wf-tabs-c" class="wf-tabs" role="tablist" aria-label="Third pane open files"></div>
-            <button id="wf-tab-list-btn-c" class="wf-icon-btn wf-tab-list-btn" type="button" title="All open tabs" aria-label="All open tabs" style="display:none;">▾</button>
+            <div id="wf-tabs-c" class="wf-tabs" role="tablist" aria-label="第三窗格打开的文件"></div>
+            <button id="wf-tab-list-btn-c" class="wf-icon-btn wf-tab-list-btn" type="button" title="查看所有打开的文件" aria-label="查看所有打开的文件" style="display:none;">▾</button>
             <div class="wf-tabbar-actions">
-              <button class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="c" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="Open file in pane C">
+              <button class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="c" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="在第三窗格打开文件">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               </button>
               <button class="wf-icon-btn wf-pane-close-btn" data-close-pane="c" type="button" title="关闭此分栏（标签合并回主窗格）" aria-label="Close pane C">
@@ -133,7 +124,7 @@
             </div>
           </div>
           <div id="wf-subbar-c" class="wf-subbar">
-            <div id="subbar-breadcrumb-c" class="wf-breadcrumb" aria-label="File path navigation"></div>
+            <div id="subbar-breadcrumb-c" class="wf-breadcrumb" aria-label="文件路径"></div>
             <span id="subbar-info-c" class="wf-subbar-info">点击文件树或拖入标签到此分栏打开</span>
             <div id="subbar-controls-c" class="wf-subbar-controls"></div>
             <button id="subbar-refresh-c" class="wf-icon-btn wf-subbar-refresh" type="button" title="刷新当前文件（已开启自动检测更新）" aria-label="刷新当前文件" style="display:none;">
@@ -158,10 +149,10 @@
 
         <div id="wf-pane-d" class="wf-pane" data-pane="d">
           <div class="wf-tabbar">
-            <div id="wf-tabs-d" class="wf-tabs" role="tablist" aria-label="Fourth pane open files"></div>
-            <button id="wf-tab-list-btn-d" class="wf-icon-btn wf-tab-list-btn" type="button" title="All open tabs" aria-label="All open tabs" style="display:none;">▾</button>
+            <div id="wf-tabs-d" class="wf-tabs" role="tablist" aria-label="第四窗格打开的文件"></div>
+            <button id="wf-tab-list-btn-d" class="wf-icon-btn wf-tab-list-btn" type="button" title="查看所有打开的文件" aria-label="查看所有打开的文件" style="display:none;">▾</button>
             <div class="wf-tabbar-actions">
-              <button class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="d" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="Open file in pane D">
+              <button class="wf-icon-btn wf-pane-quick-open-btn" data-open-pane="d" type="button" title="在此分栏打开本地文件 / 剪贴板 / Zotero PDF (+)" aria-label="在第四窗格打开文件">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
               </button>
               <button class="wf-icon-btn wf-pane-close-btn" data-close-pane="d" type="button" title="关闭此分栏（标签合并回主窗格）" aria-label="Close pane D">
@@ -170,7 +161,7 @@
             </div>
           </div>
           <div id="wf-subbar-d" class="wf-subbar">
-            <div id="subbar-breadcrumb-d" class="wf-breadcrumb" aria-label="File path navigation"></div>
+            <div id="subbar-breadcrumb-d" class="wf-breadcrumb" aria-label="文件路径"></div>
             <span id="subbar-info-d" class="wf-subbar-info">点击文件树或拖入标签到此分栏打开</span>
             <div id="subbar-controls-d" class="wf-subbar-controls"></div>
             <button id="subbar-refresh-d" class="wf-icon-btn wf-subbar-refresh" type="button" title="刷新当前文件（已开启自动检测更新）" aria-label="刷新当前文件" style="display:none;">
@@ -350,7 +341,7 @@
       </div>
     </div>
   </div>
-  <div id="wf-more-popover" class="wf-more-popover" style="display:none;" role="menu" aria-label="Workbench settings & tools">
+  <div id="wf-more-popover" class="wf-more-popover" style="display:none;" role="menu" aria-label="工作台更多操作">
     <button id="quote-current-file-btn" class="wf-more-item" type="button" title="将当前打开的文件精简路径送入主对话框并换行">
       <span class="wf-more-text">
         <span class="wf-more-title">引用当前文件路径</span>
@@ -400,12 +391,12 @@
     </button>
   </div>
   <div id="wf-ctx-menu" class="wf-ctx-menu" style="display:none;" role="menu"></div>
-  <div id="wf-selection-pill" class="wf-selection-pill" style="display:none;" role="toolbar" aria-label="Quote selection to chat">
+  <div id="wf-selection-pill" class="wf-selection-pill" style="display:none;" role="toolbar" aria-label="引用选中文字到对话">
     <button type="button" id="wf-sel-quote-btn" class="wf-sel-pill-btn primary" title="生成精简路径与行号引用并送入主对话框 (Ctrl+L)">引用到对话 <kbd>Ctrl+L</kbd></button>
     <span class="wf-sel-pill-sep"></span>
     <button type="button" id="wf-sel-append-btn" class="wf-sel-pill-btn" title="添加评论后暂存引用">+ 评论</button>
   </div>
-  <div id="wf-quote-tray" class="wf-quote-tray" style="display:none;" role="region" aria-label="Queued quotes">
+  <div id="wf-quote-tray" class="wf-quote-tray" style="display:none;" role="region" aria-label="待加入对话的引用">
     <span id="wf-qt-count" class="wf-qt-count">已暂存 0 条引用</span>
     <button type="button" id="wf-qt-send-btn" class="wf-btn wf-btn-accent wf-qt-btn">全部送入</button>
     <button type="button" id="wf-qt-copy-btn" class="wf-btn wf-qt-btn">复制全部</button>

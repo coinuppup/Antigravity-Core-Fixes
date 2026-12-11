@@ -1173,7 +1173,7 @@
   async function loadBreadcrumbDir(dirPath, highlightPath = '') {
     if (!el.bcDropdown || !bcDropdownState.open || !dirPath) return;
     const listEl = el.bcDropdown.querySelector('.wf-bc-dd-list');
-    if (listEl) listEl.innerHTML = '<div class="wf-bc-dd-empty">Loading…</div>';
+    if (listEl) listEl.innerHTML = '<div class="wf-bc-dd-empty">正在加载…</div>';
     try {
       const data = await apiGetJson('/api/wf/breadcrumb-dir', { path: dirPath });
       if (!bcDropdownState.open) return;
@@ -1211,7 +1211,7 @@
         <span class="wf-bc-dd-dir"></span>
         <input type="text" class="wf-bc-dd-filter" placeholder="Filter..." autocomplete="off" />
       </div>
-      <div class="wf-bc-dd-list"><div class="wf-bc-dd-empty">Loading…</div></div>
+      <div class="wf-bc-dd-list"><div class="wf-bc-dd-empty">正在加载…</div></div>
     `;
     el.bcDropdown.style.display = 'flex';
     el.bcDropdown.style.visibility = 'hidden';
@@ -1339,7 +1339,7 @@
       div.draggable = true;
       div.dataset.tabPath = tab.path;
       div.dataset.paneId = paneId;
-      div.title = tab.isMemory ? `Dropped file: ${tab.name}` : tab.path;
+      div.title = tab.isMemory ? `拖入的文件：${tab.name}` : tab.path;
 
       const icons = globalThis.WorkspaceFileIcons;
       if (icons && typeof icons.getFileIconSvg === 'function') {
@@ -1361,7 +1361,7 @@
 
       const dot = document.createElement('span');
       dot.className = 'wf-tab-dirty';
-      dot.title = 'Unsaved changes';
+      dot.title = '有未保存的修改';
       div.appendChild(dot);
 
       if (tab.pinned) {
@@ -1554,7 +1554,7 @@
         if (dom.pdfLayer) dom.pdfLayer.classList.remove('is-visible');
         if (dom.docStage) {
           dom.docStage.style.display = 'flex';
-          dom.docStage.innerHTML = `<div class="wf-empty">Preview failed: ${Viewers.escapeHtml?.(err?.message || 'Error')}</div>`;
+          dom.docStage.innerHTML = `<div class="wf-empty">预览失败：${Viewers.escapeHtml?.(err?.message || 'Error')}</div>`;
         }
         dom.subbarInfo.textContent = tab.relPath || tab.path;
         dom.subbarControls.innerHTML = tab.isMemory
@@ -2751,7 +2751,7 @@
   function renderSearchHits(hits) {
     if (!el.treeStage) return;
     if (!hits.length) {
-      el.treeStage.innerHTML = '<div class="wf-empty">No matching files</div>';
+      el.treeStage.innerHTML = '<div class="wf-empty">没有匹配的文件</div>';
       return;
     }
     const frag = document.createDocumentFragment();
@@ -2877,7 +2877,7 @@
       renderSearchHits(latestSearchHits);
     } catch (err) {
       if (!current()) return;
-      el.treeStage.innerHTML = `<div class="wf-empty">Search error: ${Viewers.escapeHtml?.(err?.message || '')}</div>`;
+      el.treeStage.innerHTML = `<div class="wf-empty">搜索失败：${Viewers.escapeHtml?.(err?.message || '')}</div>`;
     }
   }
 
@@ -2985,18 +2985,18 @@
   let qpSearchTimer = null;
   async function renderQuickList() {
     if (!el.qpList) return;
-    el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">Loading…</div>';
+    el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">正在加载…</div>';
     if (state.qpTab === 'zotero') {
       const q = el.qpSearchInput?.value?.trim() || '';
       try {
         const data = await apiGetJson('/api/zotero_recent', { limit: 50, q });
         if (!data?.available) {
-          el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">Local Zotero storage directory not found</div>';
+          el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">未找到本地 Zotero 存储目录</div>';
           return;
         }
         const pdfs = Array.isArray(data.pdfs) ? data.pdfs : [];
         if (!pdfs.length) {
-          el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">No matching Zotero PDFs</div>';
+          el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">没有匹配的 Zotero PDF</div>';
           return;
         }
         el.qpList.innerHTML = '';
@@ -3026,7 +3026,7 @@
       let files = Array.isArray(data.files) ? data.files : [];
       if (q) files = files.filter((f) => `${f.name || ''} ${f.path || ''}`.toLowerCase().includes(q));
       if (!files.length) {
-        el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">No recent files</div>';
+        el.qpList.innerHTML = '<div class="wf-empty" style="padding:14px;">没有最近打开的文件</div>';
         return;
       }
       el.qpList.innerHTML = '';

@@ -29,6 +29,7 @@
     if (!res.ok || out.error) throw Error(out.error || "请求失败");
     return out;
   };
+  add('查看当前文件所在仓库的提交记录',()=>{const path=window.__agcfCurrentDocument?.()?.path;if(!path)throw Error('请先在工作台打开一个本地文件。');location.href='/git?path='+encodeURIComponent(path);});
   add('左右分栏',()=>document.getElementById('split-h-btn').click());
   add('上下分栏',()=>document.getElementById('split-v-btn').click());
   const detached=new URLSearchParams(location.search).get('detached')==='1';

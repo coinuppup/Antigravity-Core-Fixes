@@ -73,7 +73,7 @@ export const startSource=String.raw`(async()=>{
     await visible;
     const route=location.pathname.replace(/\/+$/,'');let mode=route.endsWith('/git')?'git':route.endsWith('/pdf')?'pdf':'file';const unified=route==='';
     async function context(){const response=await window.sidecar.fetch('/rpc',{method:'POST',body:JSON.stringify({method:unified?'latestContext':'context',mode,conversationId:window.sidecar.conversationId||''})});if(!response.ok)throw Error('上下文读取失败');return (await response.json()).value;}
-    const initial=await context();if(unified&&initial)mode=initial.mode;let revision=initial?.revision||0;
+    const initial=await context();if(unified&&(!initial||Date.now()-initial.created>15000)&&!new URL(location.href).searchParams.has('path')){location.replace('/workbench'+location.search);return;}if(unified&&initial)mode=initial.mode;let revision=initial?.revision||0;
     const query=new URL(location.href).searchParams;
     let path=query.get('path')||initial?.path;
     if(!path){const uris=await Promise.race([window.sidecar.getWorkspaceUris(),new Promise(resolve=>setTimeout(()=>resolve([]),1500))]);path=uris?.[0];}
@@ -87,7 +87,7 @@ export const startSource=String.raw`(async()=>{
 })();`;
 export const shellSource=String.raw`(()=>{
  if(location.pathname==='/pdf'&&new URLSearchParams(location.search).get('detached')==='1'){const style=document.createElement('style');style.textContent='#agcf-shell{display:none!important}[data-agcf-workbench][data-embedded]{height:100vh!important}';document.head.append(style);}
- const nav=document.createElement('nav');nav.id='agcf-shell';nav.setAttribute('aria-label','Core Fixes 功能');nav.innerHTML='<strong>Core Fixes</strong><button data-section="file">文件</button><button data-section="workbench">工作台</button><button data-section="pdf">PDF</button><button data-section="git">Git</button><button data-section="settings">设置</button>';document.body.prepend(nav);
+ const nav=document.createElement('nav');nav.id='agcf-shell';nav.setAttribute('aria-label','Core Fixes 功能');nav.innerHTML='<strong>Core Fixes</strong><button data-section="workbench">工作台</button><button data-section="settings">设置</button>';document.body.prepend(nav);
 
  const sections=document.createElement('div');sections.className='agcf-shell-sections';for(const button of [...nav.querySelectorAll('button')])sections.append(button);nav.append(sections);
  const windowActions=document.createElement('div');windowActions.id='agcf-shell-window-actions';windowActions.hidden=true;windowActions.setAttribute('role','group');windowActions.setAttribute('aria-label','当前 PDF 窗口操作');nav.append(windowActions);

@@ -16,6 +16,12 @@
     .ag-nav-controls button,.ag-nav-menu button,.ag-nav-row{border:0;background:transparent;color:inherit;cursor:pointer;border-radius:6px;text-align:left;font:inherit}
     .ag-nav-controls>button{padding:5px 7px;background:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .ag-nav-controls .ag-nav-location{flex:1;min-width:0}
+    .ag-nav-actions-more{position:relative;margin-left:auto}
+    .ag-nav-actions-more summary{list-style:none;cursor:pointer;border-radius:6px;padding:5px 7px;background:var(--secondary)}
+    .ag-nav-actions-more summary::-webkit-details-marker{display:none}
+    .ag-nav-actions-menu{position:absolute;top:100%;right:0;z-index:35;min-width:220px;padding:4px;border:1px solid var(--border);border-radius:8px;background:var(--background);box-shadow:0 8px 24px #0003}
+    .ag-nav-actions-menu button{display:block;width:100%;padding:7px 8px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+    .ag-nav-actions-menu button:hover{background:var(--secondary)}
     .ag-nav-controls>button:hover,.ag-nav-menu button:hover,.ag-nav-row:hover{background:var(--secondary)}
     .ag-nav-controls button:disabled{color:var(--muted-foreground);cursor:default}
     .ag-nav-menu{position:absolute;top:100%;left:0;right:0;z-index:30;max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--background);box-shadow:0 8px 24px #0003;padding:4px}
@@ -58,13 +64,6 @@
     panel.innerHTML = '<div class="ag-nav-controls"><button class="ag-nav-location" type="button" aria-label="选择项目或目录">当前位置 ▾</button><button class="ag-nav-up" type="button" title="上级目录">↑</button></div><div class="ag-nav-menu" hidden></div><div class="ag-nav-search"><input type="search" placeholder="搜索文件" aria-label="搜索文件"><select aria-label="搜索范围"><option value="current">当前项目/目录</option><option value="all-projects">所有项目</option></select></div><div class="ag-nav-tree" role="tree"></div>';
   const actions = document.createElement('div');
   actions.className = 'ag-nav-controls';
-  const preview = document.createElement('button'); preview.type='button'; preview.textContent='文件预览';
-  preview.onclick=()=>window.__agcfWorkbench?.openFile(selected?.path || navigation.home);
-  const historyButton = document.createElement('button'); historyButton.type='button'; historyButton.textContent='Git 记录';
-  historyButton.onclick=()=>window.__agcfWorkbench?.openGit(selected?.path || navigation.home);
-  const refreshButton = document.createElement('button'); refreshButton.type='button'; refreshButton.textContent='刷新';
-  refreshButton.onclick=()=>{directoryCache.clear();if(selected)select(selected.path,selected.name);};
-  const pdfButton=document.createElement('button');pdfButton.type='button';pdfButton.textContent='PDF 标注';pdfButton.onclick=()=>{const active=window.__antigravityActiveFilePath?.();window.__agcfWorkbench?.openPdf(/\.pdf$/i.test(active||'')?active:lastOpenedPdf||selected?.path||navigation.home);};
   const locateButton=document.createElement('button');locateButton.type='button';locateButton.innerHTML='<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="5"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg>';locateButton.title='定位当前文件';locateButton.setAttribute('aria-label',locateButton.title);
   locateButton.onclick=async()=>{
     const path=window.__antigravityActiveFilePath?.();
@@ -82,7 +81,17 @@
       target.scrollIntoView({block:'center'});target.focus({preventScroll:true});hint.textContent='已定位：'+entry.name;
     }catch(error){hint.textContent='定位失败：'+error.message;}
   };
-  actions.append(preview,historyButton,pdfButton,locateButton,refreshButton); panel.prepend(actions);
+  const more = document.createElement('details');
+  more.className = 'ag-nav-actions-more';
+  more.innerHTML = '<summary aria-label="更多文件操作">更多</summary><div class="ag-nav-actions-menu"></div>';
+  const moreMenu = more.querySelector('.ag-nav-actions-menu');
+  const historyButton = document.createElement('button');historyButton.type='button';historyButton.textContent='查看所在仓库的提交记录';
+  historyButton.onclick=()=>{more.open=false;if(!selected?.path){hint.textContent='请先选择目录。';return;}window.__agcfWorkbench?.openGit(selected.path);};
+  const refreshButton = document.createElement('button');refreshButton.type='button';refreshButton.textContent='刷新当前目录';
+  refreshButton.onclick=()=>{more.open=false;if(!selected?.path){hint.textContent='请先选择目录。';return;}directoryCache.clear();select(selected.path,selected.name);};
+  moreMenu.append(historyButton,refreshButton);
+  actions.append(locateButton,more);panel.prepend(actions);
+
   const locationButton = panel.querySelector('.ag-nav-location');
   const upButton = panel.querySelector('.ag-nav-up');
   const addButton=document.createElement('button');addButton.type='button';addButton.className='ag-nav-add';addButton.title='添加文件夹';addButton.setAttribute('aria-label',addButton.title);
@@ -106,7 +115,6 @@
   const hint = host.querySelector('.ag-floating-files-hint');
   let navigation = {home: '', projects: []};
   let selected = null;
-  let lastOpenedPdf=previousState?.lastOpenedPdf||'';
   let routeKey = '';
   let searchTimer = null;
   let activeSearch = null;
@@ -231,7 +239,6 @@
   }
 
   function openFile(filePath) {
-    if(/\.pdf$/i.test(filePath)&&window.__agcfWorkbench?.openPdf){lastOpenedPdf=filePath;window.__agcfWorkbench.openPdf(filePath);return;}
     const core = window.__antigravityToolkitCore;
     const open = core?.getOpenFileFn?.();
     if (!open || !core?.pathToCanonicalFileUri) {
@@ -249,12 +256,10 @@
     button.setAttribute('data-uri', uri);
     button.setAttribute('data-path', filePath);
     button.draggable = true;
-    // PDF uses its own reader tab. Other files keep native open; Shift+click
-    // requests the plugin viewer. Own this row click so it cannot reopen a
-    // different native tab through a bubbling file-link handler.
+    // Every row has one opening path. Alternative readers live in the current file view.
     const originalClick=button.onclick;
-    button.onclick=event=>{event.preventDefault();event.stopPropagation();if(event.altKey){const core=window.__antigravityToolkitCore;core?.getOpenFileFn?.()?.(core.pathToCanonicalFileUri(filePath));}else if(event.shiftKey){window.__agcfWorkbench?.openFile(filePath);}else originalClick?.(event);};
-    button.title = `${filePath}\n拖入聊天输入框以引用文件或目录\nShift + 单击：插件预览\nAlt + 单击：原生打开`;
+    button.onclick=event=>{event.preventDefault();event.stopPropagation();originalClick?.(event);};
+    button.title = `${filePath}\n拖入聊天输入框以引用文件或目录`;
   }
 
   async function readDirectory(dir) {
@@ -477,7 +482,7 @@
   attach();place();
   if(previousOpen && !host.hidden)setOpen(true);
   window.__agCrossProjectTreeCleanup = () => {
-    window.__agcfTreeState={open:!drawer.hidden,project:projectId(),selected,lastOpenedPdf};
+    window.__agcfTreeState={open:!drawer.hidden,project:projectId(),selected};
     disposed = true;
     observer.disconnect();
     resize.disconnect();
@@ -540,7 +545,7 @@
   const native=[...document.querySelectorAll('.jetski-pdf-viewer-host')].find(visible),path=activePath();
   for(const panel of document.querySelectorAll('.agcf-reader-switch'))if(!native||panel.parentElement!==native.parentElement){panel.remove();injected.delete(panel);}
   if(native&&/\.pdf$/i.test(path||'')){
-   if(!native.parentElement.querySelector('.agcf-reader-switch')){const bar=document.createElement('div');bar.className='agcf-reader-switch';bar.setAttribute('aria-label','PDF 阅读方式');const enhanced=document.createElement('button');enhanced.textContent='增强';enhanced.title='进入增强阅读：标注、翻译';enhanced.setAttribute('aria-label','进入增强阅读');enhanced.onclick=()=>{nativeOverrides.delete(normalize(path));window.__agcfWorkbench.openPdf(window.__antigravityActiveFilePath?.()||path);};bar.append(enhanced);native.parentElement.append(bar);injected.add(bar);}
+   if(!native.parentElement.querySelector('.agcf-reader-switch')){const bar=document.createElement('div');bar.className='agcf-reader-switch';bar.setAttribute('aria-label','PDF 阅读方式');const enhanced=document.createElement('button');enhanced.textContent='增强阅读';enhanced.title='在增强阅读器打开当前 PDF：标注、翻译与研究';enhanced.setAttribute('aria-label','在增强阅读器打开当前 PDF');enhanced.onclick=()=>{const current=activePath();if(!/\.pdf$/i.test(current||''))return;nativeOverrides.delete(normalize(current));window.__agcfWorkbench?.openPdf(current);};bar.append(enhanced);native.parentElement.append(bar);injected.add(bar);}
    const key=normalize(path);if(settings.defaultPdfReader==='enhanced'&&!nativeOverrides.has(key)&&lastAttempt!==key){lastAttempt=key;window.__agcfWorkbench.openPdf(path);}
   }
  }catch(error){console.warn('[CoreFixes reader]',error.message);}finally{busy=false;}}

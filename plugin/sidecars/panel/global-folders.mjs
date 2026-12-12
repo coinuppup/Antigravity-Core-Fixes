@@ -34,7 +34,7 @@ export async function globalFolders(input={}){
   await mkdir(dirname(file),{recursive:true});
   const temp=file+'.'+randomUUID()+'.tmp';
   await writeFile(temp,JSON.stringify(roots),{mode:0o600});await rename(temp,file);
-  return {ok:true};
+  return {ok:true,path};
  });
  writes=run;return run;
 }

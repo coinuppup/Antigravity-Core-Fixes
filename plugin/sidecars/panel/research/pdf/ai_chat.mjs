@@ -25,6 +25,7 @@ import {
 } from '@earendil-works/pi-ai';
 import { PDFDocument } from 'pdf-lib';
 import { SIDECAR_DATA_DIR } from './synctex.mjs';
+import {readDocumentContext} from '../document-context.mjs';
 import {
   atomicWriteJson,
   computeFileFingerprint,
@@ -106,6 +107,8 @@ const DEFAULT_SYSTEM_PROMPT = [
   '6. **同类文献检索**：需检索同类研究、对比基准或最新进展时，调用 `search_literature` 获取真实文献元数据与 DOI/链接。',
   '7. **排版克制精确**：行内公式用 `$...$`、独立公式用 `$$...$$`（`$...$` 内侧不留多余空格）；范围使用 `–`（如 `40–70 μm`）、约数使用 `≈`，禁用裸波浪号 `~` 以免误触发 Markdown 删除线；输出简明去重。',
 ].join('\n');
+
+const DEFAULT_DOCUMENT_SYSTEM_PROMPT = '你是当前文件的阅读助手。请仅根据提供的文件文字或原始图片回答，清楚区分文件事实、推断和无法确认的内容。引用时指出可见的章节、幻灯片页或表格位置；不要编造 PDF 页码或调用 PDF 专属工具。';
 
 const FULL_SUMMARY_PROMPT = [
   '请根据当前论文体裁（实验/表征研究、数值/物理建模，或综述）自适应重点，给出一份高密度、零重复的结构化精读总结：',
@@ -970,6 +973,7 @@ function buildInjectedDocumentHeader(pdfAttachment) {
   const totalPages = pdfAttachment?.totalPages || '?';
   const sourceLabel = pdfAttachment?.parseLabel || '文本提取';
   const range = pdfAttachment?.effectiveRange || 'all';
+  if(pdfAttachment?.isGeneric)return `[以下为当前文件可提取的文字（文件名：${fileName}，来源：${sourceLabel}${pdfAttachment.truncated?'，内容因长度限制已截断':''}）；请基于这些文字作答，无法从文本确认的图像内容应说明限制]\n\n`;
   return `[以下为当前 PDF 文献正文全文/分节（文件名：${fileName}，共 ${totalPages} 页，物理页范围：${range}，解析来源：${sourceLabel}），请直接基于此内容与后续问题作答；如需精读某几页或检索关键词，可调用无需审批的 read_pdf_pages / search_pdf_text]\n\n`;
 }
 
@@ -1024,7 +1028,9 @@ export function buildOpenAIMessages(llmContext, pdfAttachment, extraAssets = {})
 
     if (m.role === 'user') {
       const parts = [];
-      if (!injectedPdf && pdfAttachment?.documentText) {
+      if(!injectedPdf&&pdfAttachment?.imageBase64){
+        injectedPdf=true;parts.push({type:'image_url',image_url:{url:`data:${pdfAttachment.mimeType};base64,${pdfAttachment.imageBase64}`}});
+      }else if (!injectedPdf && pdfAttachment?.documentText) {
         injectedPdf = true;
         parts.push({
           type: 'text',
@@ -1151,7 +1157,9 @@ function buildAnthropicPayload(llmContext, pdfAttachment, modelId, profile) {
     if (m.role === 'system') continue;
     if (m.role === 'user') {
       const blocks = [];
-      if (!injectedPdf && pdfAttachment?.base64) {
+      if(!injectedPdf&&pdfAttachment?.imageBase64){
+        injectedPdf=true;blocks.push({type:'image',source:{type:'base64',media_type:pdfAttachment.mimeType,data:pdfAttachment.imageBase64}});
+      }else if (!injectedPdf && pdfAttachment?.base64) {
         injectedPdf = true;
         blocks.push({
           type: 'document',
@@ -1215,9 +1223,9 @@ function buildGeminiPayload(llmContext, pdfAttachment, profile) {
     if (m.role === 'system') continue;
     if (m.role === 'user') {
       const parts = [];
-      if (!injectedPdf && pdfAttachment?.base64) {
+      if (!injectedPdf && (pdfAttachment?.base64||pdfAttachment?.imageBase64)) {
         injectedPdf = true;
-        parts.push({ inlineData: { mimeType: 'application/pdf', data: pdfAttachment.base64 } });
+        parts.push({ inlineData: { mimeType: pdfAttachment.mimeType||'application/pdf', data: pdfAttachment.imageBase64||pdfAttachment.base64 } });
       }
       if (typeof m.content === 'string') {
         parts.push({ text: m.content });
@@ -2053,8 +2061,14 @@ export function createAiAgentRunner(options = {}) {
       activeProfileModel = profile.model || '';
       activeMaxTokens = profile.maxTokens || 65536;
       const protocol = normalizeProtocol(profile.protocol);
+      const generic=path.extname(pdfPath).toLowerCase()!=='.pdf';
       let pdfAttachment;
-      if (protocol === 'openai_chat_compat') {
+      if(generic){
+        job.statusNote='正在读取当前文件的文字…';job.updatedAt=Date.now();
+        pdfAttachment={...await readDocumentContext(pdfPath),isGeneric:true};
+        job.statusNote='';job.effectiveRange='全文';job.autoSliced=pdfAttachment.truncated;
+        job.parseSource='document';job.parseLabel=pdfAttachment.sourceLabel;
+      }else if (protocol === 'openai_chat_compat') {
         job.statusNote = '正在准备 PDF 全文文本与页码索引…';
         job.updatedAt = Date.now();
         const docCtx = await preparePdfDocumentContext({
@@ -2104,10 +2118,14 @@ export function createAiAgentRunner(options = {}) {
 
       const sourceNote = pdfAttachment.parseLabel ? `解析来源：${pdfAttachment.parseLabel}` : '';
       const fallbackNote = pdfAttachment.fallbackReason ? `（MinerU 降级说明：${pdfAttachment.fallbackReason}）` : '';
-      const rangeNote = pdfAttachment.autoSliced
+      const rangeNote = generic
+        ? `当前文件内容来源：${pdfAttachment.sourceLabel}${pdfAttachment.truncated?'；内容超过 10 万字符，已截断':''}。`
+        : pdfAttachment.autoSliced
         ? `当前 PDF 共 ${pdfAttachment.totalPages} 页，已发送范围 ${pdfAttachment.effectiveRange}；其余页可调用 read_pdf_pages / search_pdf_text 读取。${sourceNote ? `（${sourceNote}）` : ''}${fallbackNote}`
         : `当前 PDF 共 ${pdfAttachment.totalPages} 页（范围：${pdfAttachment.effectiveRange}${sourceNote ? `；${sourceNote}` : ''}）。${fallbackNote}`;
-      const fullSystemPrompt = `${profile.systemPrompt || DEFAULT_SYSTEM_PROMPT}\n\n[当前文献信息] 文件名：${pdfAttachment.fileName}；${rangeNote}`;
+      const fullSystemPrompt = generic
+        ? `${profile.systemPrompt&&profile.systemPrompt!==DEFAULT_SYSTEM_PROMPT?profile.systemPrompt:DEFAULT_DOCUMENT_SYSTEM_PROMPT}\n\n[当前文件] ${pdfAttachment.fileName}；${rangeNote}\n${pdfAttachment.imageBase64?'当前输入附带原始图片，请基于图片回答。':'请只基于文件中可提取的文字回答；若图像、公式或样式未被提取，请明确说明。'}${protocol==='openai_chat_compat'||pdfAttachment.imageBase64?'':`\n\n[文件内容]\n${pdfAttachment.documentText}`}`
+        : `${profile.systemPrompt || DEFAULT_SYSTEM_PROMPT}\n\n[当前文献信息] 文件名：${pdfAttachment.fileName}；${rangeNote}`;
 
       const piModel = {
         id: profile.model,
@@ -2122,7 +2140,7 @@ export function createAiAgentRunner(options = {}) {
         maxTokens: profile.maxTokens || 65536,
       };
 
-      const tools = buildAgentTools(
+      const tools = generic?[]:buildAgentTools(
         {
           pdfPath,
           sessionId: sess.id,
@@ -2789,6 +2807,7 @@ export async function handleAiApiRoute(route, method, data = {}, options = {}) {
   if (route === '/api/ai/history') {
     const pdfPath = String(data?.pdfPath || '').trim();
     if (!pdfPath) return { status: 400, json: { ok: false, error: 'Missing pdfPath' } };
+    const generic=path.extname(pdfPath).toLowerCase()!=='.pdf';
     const { store, pdfChanged } = loadPdfChatStore(pdfPath, options);
     let totalPages = 0;
     let fileSize = 0;
@@ -2796,8 +2815,7 @@ export async function handleAiApiRoute(route, method, data = {}, options = {}) {
       if (existsSync(pdfPath)) {
         const bytes = readFileSync(pdfPath);
         fileSize = bytes.length;
-        const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
-        totalPages = doc.getPageCount();
+        totalPages = generic?1:(await PDFDocument.load(bytes, { ignoreEncryption: true })).getPageCount();
       }
     } catch {}
     const runner = options.runner || defaultRunner;
@@ -2806,7 +2824,7 @@ export async function handleAiApiRoute(route, method, data = {}, options = {}) {
       savePdfChatStore(pdfPath, store, options);
     }
     const cfg = loadAiConfig(options);
-    const parseStatus = await mineruManager.getStatus(pdfPath, cfg, options);
+    const parseStatus = generic?null:await mineruManager.getStatus(pdfPath, cfg, options);
     return {
       status: 200,
       json: {
@@ -2815,7 +2833,7 @@ export async function handleAiApiRoute(route, method, data = {}, options = {}) {
         pdfChanged,
         totalPages,
         fileSize,
-        oversizedDefault: fileSize > MAX_INLINE_PDF_BYTES || totalPages > MAX_INLINE_PDF_PAGES,
+        oversizedDefault: !generic&&(fileSize > MAX_INLINE_PDF_BYTES || totalPages > MAX_INLINE_PDF_PAGES),
         parseStatus,
         activeJob: runner.findActiveJob(pdfPath, store.activeSessionId),
       },

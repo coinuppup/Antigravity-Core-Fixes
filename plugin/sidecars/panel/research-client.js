@@ -116,7 +116,7 @@
         result=await response.json();if(!response.ok)throw Error(result.error||'主 Agent 未连接，请重试。');
       }
       if(!active)throw Error('Agent 连接已卸载，请重试。');
-      const mode=({native:'opened',folder:'selected',reference:'referenced'})[payload.hostAction]||'inserted';
+      const mode=({native:'opened',folder:'selected',reference:'referenced',focus:'focused'})[payload.hostAction]||'inserted';
       if(!result.ok||result.mode!==mode)throw Error(result.error||'内容尚未送入主 Agent，请重试。');
       agentRetryIds.delete(signature);return result;
     })();
@@ -124,6 +124,27 @@
   };
   window.__agcfSendToAgent = sendToAgent;
   window.__agcfAddAgentContext=sendToAgent;
+  window.__agcfDeliveryNotice=(message,payload={},failed=false)=>{
+    if(!document.body?.append)return;
+    let panel=document.getElementById('agcf-delivery-notice');
+    if(!panel){
+      panel=document.createElement('section');panel.id='agcf-delivery-notice';panel.setAttribute('role','status');panel.setAttribute('aria-live','polite');
+      const heading=document.createElement('strong'),detail=document.createElement('p'),buttons=document.createElement('div');
+      const retry=document.createElement('button'),copy=document.createElement('button'),focus=document.createElement('button'),close=document.createElement('button');
+      retry.type=copy.type=focus.type=close.type='button';retry.textContent='重试';copy.textContent='复制引用';focus.textContent='查看主对话草稿';close.textContent='关闭';
+      close.onclick=()=>panel.remove();buttons.append(retry,copy,focus,close);panel.append(heading,detail,buttons);document.body.append(panel);
+    }
+    const [heading,detail,buttons]=panel.children;
+    const preview=[payload.path||payload.filePath||'',payload.page?'第 '+payload.page+' 页':'',payload.selectedText||payload.text||''].filter(Boolean).join('\n');
+    heading.textContent=failed&&preview?'未加入主对话草稿':message;
+    detail.textContent=preview?(failed?`${message} 引用内容仍在这里，可重试或复制。`:'请在主 Agent 输入框检查内容，再决定是否发送。'):'';
+    buttons.children[0].hidden=!failed||!preview;
+    buttons.children[0].onclick=async()=>{buttons.children[0].disabled=true;try{await sendToAgent(payload);window.__agcfDeliveryNotice('已加入主对话草稿，尚未发送',payload);}catch(error){window.__agcfDeliveryNotice(error.message,payload,true);}finally{buttons.children[0].disabled=false;}};
+    buttons.children[1].hidden=!preview;
+    buttons.children[1].onclick=async()=>{try{await navigator.clipboard.writeText(preview);detail.textContent='引用已复制，可粘贴到主 Agent 输入框。';}catch{detail.textContent='复制失败，请使用重试或手动引用当前文件。';}};
+    buttons.children[2].hidden=failed||!preview;
+    buttons.children[2].onclick=async()=>{try{await sendToAgent({hostAction:'focus'});}catch(error){detail.textContent=error.message;}};
+  };
   const hostAction=(hostAction,data={})=>sendToAgent({...data,hostAction});
   window.__agcfHostAction=hostAction;
   const cleanup=()=>{
@@ -133,14 +154,15 @@
     if(window.__agcfSendToAgent===sendToAgent)delete window.__agcfSendToAgent;
     if(window.__agcfAddAgentContext===sendToAgent)delete window.__agcfAddAgentContext;
     if(window.__agcfHostAction===hostAction)delete window.__agcfHostAction;
+    delete window.__agcfDeliveryNotice;
     if(window.__agcfAgentClientCleanup===cleanup)delete window.__agcfAgentClientCleanup;
   };
   window.__agcfAgentClientCleanup=cleanup;addEventListener('pagehide',cleanup);
   window.__agcfAskComment=text=>new Promise(resolve=>{
     const dialog=document.createElement('dialog');dialog.className='agcf-comment-dialog';
-    const title=document.createElement('strong');title.textContent='评论引用';const quote=document.createElement('blockquote');quote.textContent=String(text||'').slice(0,500);
+    const title=document.createElement('strong');title.textContent='给引用添加附注';const quote=document.createElement('blockquote');quote.textContent=String(text||'').slice(0,500);
     const input=document.createElement('textarea');input.setAttribute('aria-label','评论内容');input.placeholder='补充你的问题或修改要求…';input.rows=4;
-    const footer=document.createElement('footer'),cancel=document.createElement('button'),save=document.createElement('button');cancel.textContent='取消';save.textContent='添加评论';cancel.type=save.type='button';
+    const footer=document.createElement('footer'),cancel=document.createElement('button'),save=document.createElement('button');cancel.textContent='取消';save.textContent='确认附注';cancel.type=save.type='button';
     let finished=false;const finish=value=>{if(finished)return;finished=true;dialog.close();dialog.remove();resolve(value);};cancel.onclick=()=>finish(null);save.onclick=()=>finish(input.value.trim());dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null);});
     footer.append(cancel,save);dialog.append(title,quote,input,footer);document.body.append(dialog);dialog.showModal();input.focus();
   });

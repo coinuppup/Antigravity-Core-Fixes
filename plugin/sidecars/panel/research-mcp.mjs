@@ -122,24 +122,30 @@ export async function executeResearchTool(name, args = {}) {
 }
 async function handle(message) {
   if (message.method === "notifications/initialized") return;
+  const modern=message.method==='server/discover'||message.params?._meta?.['io.modelcontextprotocol/protocolVersion']==='2026-07-28';
+  const modernMeta={"io.modelcontextprotocol/serverInfo":{name:"core-fixes-research",version:"1.0.0"}};
   const result =
-    message.method === "initialize"
+    message.method === "server/discover"
+      ? {resultType:"complete",supportedVersions:["2026-07-28","2024-11-05"],capabilities:{tools:{}},_meta:modernMeta,ttlMs:300000,cacheScope:"public"}
+      : message.method === "initialize"
       ? {
           protocolVersion: message.params?.protocolVersion || "2024-11-05",
           capabilities: { tools: {} },
           serverInfo: { name: "core-fixes-research", version: "1.0.0" },
         }
       : message.method === "tools/list"
-        ? { tools: toolDefinitions }
+        ? { ...(modern?{resultType:"complete",_meta:modernMeta}:{}),tools: toolDefinitions }
         : message.method === "tools/call"
           ? await executeResearchTool(
               message.params.name,
               message.params.arguments,
             )
               .then((value) => ({
+                ...(modern?{resultType:"complete",_meta:modernMeta}:{}),
                 content: [{ type: "text", text: JSON.stringify(value) }],
               }))
               .catch((error) => ({
+                ...(modern?{resultType:"complete",_meta:modernMeta}:{}),
                 isError: true,
                 content: [{ type: "text", text: error.message }],
               }))

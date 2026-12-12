@@ -22,8 +22,12 @@ function relativeFile(value){if(typeof value!=='string'||!value||value.includes(
 function hash(value){if(typeof value!=='string'||!(/^[a-f\d]{40}$|^[a-f\d]{64}$/i).test(value))throw Error('请选择列表中的有效提交。');return value;}
 export async function gitRead(request) {
   if(!request||typeof request!=='object')throw Error('Git 查询参数无效。');
-  if(!['history','commit','diff','file','working'].includes(request.action))throw Error('仅支持只读 Git 历史和差异查询。');
+  if(!['status','history','commit','diff','file','working'].includes(request.action))throw Error('仅支持只读 Git 状态、历史和差异查询。');
   const root=await repoAt(request.path);
+  if(request.action==='status'){
+    const result=await git(root,['status','--short','--untracked-files=normal','--']);
+    return {root,text:result.text,clean:!result.text.trim()};
+  }
   if(request.action==='history'){
     const refs=(await git(root,['for-each-ref','--format=%(refname)','refs/heads/','refs/remotes/'])).text.trim().split('\n').filter(Boolean);
     const ref=request.ref||'HEAD';

@@ -43,7 +43,7 @@ let hostActionDelivery=null;
 export function configureHostActionDelivery(handler){hostActionDelivery=handler;}
 export async function sendHostAction(input={},conversationId=''){
  if(!conversationId||input.conversationId&&input.conversationId!==conversationId)throw Error('请先打开绑定对话，或检查当前对话是否已切换。');
- const mode=({native:'opened',reference:'referenced',folder:'selected'})[input.hostAction];
+ const mode=({native:'opened',reference:'referenced',folder:'selected',focus:'focused'})[input.hostAction];
  if(!mode)throw Error('未知的宿主操作。');
  if(!hostActionDelivery)throw Error('原宿主连接尚未就绪，请打开绑定对话后重试。');
  const result=await hostActionDelivery({...input,conversationId,requestId:input.requestId||randomUUID()});

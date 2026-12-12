@@ -29,12 +29,12 @@
     if (!res.ok || out.error) throw Error(out.error || "请求失败");
     return out;
   };
-  add('查看当前文件所在仓库的提交记录',()=>{const path=window.__agcfCurrentDocument?.()?.path;if(!path)throw Error('请先在工作台打开一个本地文件。');location.href='/git?path='+encodeURIComponent(path);});
-  add('左右分栏',()=>document.getElementById('split-h-btn').click());
-  add('上下分栏',()=>document.getElementById('split-v-btn').click());
+  const gitButton=document.createElement('button');gitButton.type='button';gitButton.className='wf-btn agcf-git-entry';gitButton.textContent='Git';gitButton.title='查看当前文件所在仓库的状态、差异和提交记录';
+  gitButton.onclick=()=>{const path=window.__agcfCurrentDocument?.()?.path;if(!path){status.textContent='请先打开仓库中的文件。';toolbar.open=true;return;}location.href='/git?path='+encodeURIComponent(path);};
+  document.getElementById('split-layout-btn').after(gitButton);
   const detached=new URLSearchParams(location.search).get('detached')==='1';
   add(detached?'放回侧栏':'移出工作台',async()=>{if(detached)await window.__agcfDockWorkbench();else await window.__agcfMoveWorkbench();});
-  add("定位 PDF", async () => {
+  const locatePdf=async () => {
     const active = document.querySelector(".active-pane");
     const editor = active?.querySelector("textarea");
     const source = active?.querySelector('[data-wf-el="txt-editor"]') || editor;
@@ -61,23 +61,19 @@
       }
     }, 100);
     setTimeout(() => clearInterval(timer), 15000);
-  });
-  add("字数统计", async () => {
+  };
+  const wordCount=async () => {
     const file = window.__agcfCurrentDocument?.()?.path;
     if (!file) throw Error("请先打开文本或 LaTeX 文件。");
     const out = await rpc("/api/wordcount", { path: file });
-    status.textContent = out.stats
+    const message = out.stats
       ? `${out.stats.wordCount} 字词 · 汉字 ${out.stats.cjkChars} · 英文/数字 ${out.stats.enWords}`
       : out.error || "未找到关联的 LaTeX 源稿";
-  });
+    window.__agcfDeliveryNotice?.(message);
+  };
   menu.append(status);
   toolbar.addEventListener('toggle',()=>{
     if(!toolbar.open)return;
-    const path=window.__agcfCurrentDocument?.()?.path||'';
-    for(const button of menu.querySelectorAll('button')){
-      if(button.textContent==='定位 PDF')button.hidden=!/\.tex$/i.test(path);
-      if(button.textContent==='字数统计')button.hidden=!/\.(tex|md|txt)$/i.test(path);
-    }
     const box=summary.getBoundingClientRect();
     menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,box.right-menu.offsetWidth))+'px';
     menu.style.top=Math.min(box.bottom+6,innerHeight-menu.offsetHeight-8)+'px';
@@ -87,7 +83,46 @@
 
   document.querySelector('#wf-pane-a .wf-tabbar-actions').append(toolbar);
   const layoutButton=document.getElementById('split-layout-btn');layoutButton.textContent='分栏';layoutButton.classList.add('agcf-layout-label');layoutButton.setAttribute('aria-label','分栏布局');
-  add('发给 Agent',async()=>{const payload=window.__agcfCurrentDocument();if(!payload)throw Error('请先打开文件。');await window.__agcfSendToAgent(payload);status.textContent='已放入主 Agent 输入框';});
+  let documentAiLoading;
+  function ensureDocumentAi(){
+    if(documentAiLoading)return documentAiLoading;
+    documentAiLoading=new Promise((resolve,reject)=>{
+      const css=document.createElement('link');css.rel='stylesheet';css.href='/research-ai.css';document.head.append(css);
+      const toggle=document.createElement('button');toggle.id='ai-toggle-btn';toggle.hidden=true;
+      const count=document.createElement('span');count.id='ai-msg-count';count.hidden=true;
+      const splitter=document.createElement('div');splitter.id='ai-chat-splitter';splitter.style.display='none';
+      const pane=document.createElement('aside');pane.id='ai-chat-pane';pane.className='ai-chat-pane';pane.style.display='none';pane.setAttribute('aria-label','当前文件问答');
+      document.body.append(toggle,count,splitter,pane);
+      const script=document.createElement('script');script.src='/research-ai.js';script.onload=()=>resolve();script.onerror=()=>{documentAiLoading=null;reject(Error('文档问答面板加载失败，请重试。'));};document.body.append(script);
+    });
+    return documentAiLoading;
+  }
+  async function askCurrentFile(){
+    const payload=window.__agcfCurrentDocument?.();
+    if(!payload?.path)throw Error('请先打开一个本地文件。');
+    if(/\.pdf$/i.test(payload.path)){window.pdfAiChat?.close();const frame=[...document.querySelectorAll('.wf-pdf-frame')].find(item=>item.contentWindow?.__agcfPdf?.path===payload.path);if(!frame)throw Error('PDF 阅读器尚未就绪，请稍后重试。');frame.contentDocument?.getElementById('ai-toggle-btn')?.click();return;}
+    window.appState={currentTarget:payload.path,isGeneric:true};document.body.classList.add('agcf-generic-ai');
+    await ensureDocumentAi();
+    window.dispatchEvent(new CustomEvent('pdf-rendered',{detail:{pdfPath:payload.path}}));
+    if(payload.selectedText)await window.pdfAiChat.attachFromSelection({kind:'selection',page:1,text:payload.selectedText});
+    else await window.pdfAiChat.open();
+  }
+  const fileActions=new Map();
+  function installFileActions(pane,tab){
+    if(!pane||!tab)return;
+    let actions=fileActions.get(pane.id);
+    if(!actions){
+      actions=document.createElement('div');actions.className='agcf-file-actions';
+      const ask=document.createElement('button');ask.type='button';ask.textContent='问当前文件';ask.title='在插件内独立问答，回答不会进入主 Agent 对话';ask.onclick=()=>askCurrentFile().catch(error=>window.__agcfDeliveryNotice?.(error.message,{},true));
+      const cite=document.createElement('button');cite.type='button';cite.textContent='加入主对话草稿';cite.title='引用当前文件或选区；不会自动发送消息';
+      cite.onclick=async()=>{const payload=window.__agcfCurrentDocument?.();if(!payload){status.textContent='请先打开文件。';toolbar.open=true;return;}try{await window.__agcfSendToAgent(payload);window.__agcfDeliveryNotice?.('已加入主对话草稿，尚未发送',payload);}catch(error){window.__agcfDeliveryNotice?.(error.message,payload,true);}};
+      const sync=document.createElement('button');sync.type='button';sync.textContent='定位 PDF';sync.title='从当前 TeX 行定位到编译出的 PDF（需要 SyncTeX）';sync.onclick=()=>locatePdf().catch(error=>window.__agcfDeliveryNotice?.(error.message,{},true));
+      const words=document.createElement('button');words.type='button';words.textContent='字数';words.title='统计当前文本或 TeX 源稿的字数';words.onclick=()=>wordCount().catch(error=>window.__agcfDeliveryNotice?.(error.message,{},true));
+      actions.append(ask,cite,sync,words);pane.querySelector('.wf-subbar-controls')?.after(actions);fileActions.set(pane.id,actions);
+    }
+    actions.children[2].hidden=!/\.tex$/i.test(tab.path||'');
+    actions.children[3].hidden=!/\.(tex|md|txt)$/i.test(tab.path||'');
+  }
   window.__agcfOpenNativeFile=async path=>{
     const dirty=[...document.querySelectorAll('.wf-tab.dirty')].some(tab=>tab.dataset.path===path);
     const pdf=[...document.querySelectorAll('.wf-pdf-frame')].find(frame=>frame.contentWindow?.__agcfPdf?.path===path);
@@ -96,6 +131,11 @@
   };
   window.__agcfWindowActions=true;
   window.__agcfInstallFileModes=(pane,tab)=>{
+    installFileActions(pane,tab);
+    if(window.appState?.isGeneric&&window.pdfAiChat?.getState()?.open){
+      if(/\.pdf$/i.test(tab.path||''))window.pdfAiChat.close();
+      else{window.appState.currentTarget=tab.path;window.dispatchEvent(new CustomEvent('pdf-rendered',{detail:{pdfPath:tab.path}}));}
+    }
     let modes=pane.querySelector('.agcf-window-actions');
     if(!modes){modes=document.createElement('div');modes.className='agcf-window-actions';modes.innerHTML='<button type="button">原生</button><button type="button" data-action="popout">移出</button>';pane.querySelector('.wf-tabbar-actions').append(modes);}
     const native=modes.querySelector('button'),popout=modes.querySelector('[data-action=popout]');
@@ -115,7 +155,7 @@
   };
   const locate=document.createElement('button');locate.id='agcf-tree-locate';locate.type='button';locate.className='wf-icon-btn';locate.title='定位当前阅读文件（跟随活动窗格）';locate.setAttribute('aria-label','定位当前阅读文件');locate.innerHTML='<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="6"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg>';
   locate.onmousedown=event=>event.preventDefault();locate.onclick=()=>window.__agcfRevealCurrentDocument().catch(error=>{status.textContent=error.message;toolbar.open=true;});document.getElementById('refresh-btn').before(locate);
-  const folders=document.createElement('button');folders.type='button';folders.className='wf-btn';folders.textContent='+ 目录';folders.title='添加常用目录，在其他对话中也可使用';folders.onclick=async()=>{folders.disabled=true;try{const selected=await window.__agcfHostAction('folder');if(!selected.path)return;await rpc('/api/wf/global-roots',{action:'add',path:selected.path});await window.__agcfRefreshRoots();}catch(error){status.textContent=error.message;toolbar.open=true;}finally{folders.disabled=false;}};const searchWrap=document.querySelector('.wf-search-wrap'),searchRow=document.createElement('div');searchRow.className='agcf-tree-search-row';searchWrap.before(searchRow);searchRow.append(searchWrap,locate,folders);
+  const folders=document.createElement('button');folders.type='button';folders.className='wf-btn';folders.textContent='+ 常用目录';folders.title='添加到插件常用目录，不修改 Antigravity 工作区';folders.onclick=async()=>{folders.disabled=true;try{const selected=await window.__agcfHostAction('folder');if(!selected.path)return;const added=await rpc('/api/wf/global-roots',{action:'add',path:selected.path});await window.__agcfRefreshRoots();const checked=await rpc('/api/wf/global-roots',{});if(!(checked.roots||[]).some(root=>root.root===added.path))throw Error('目录未出现在常用目录中，请刷新后重试。');window.__agcfDeliveryNotice?.('已加入插件常用目录：'+added.path);}catch(error){window.__agcfDeliveryNotice?.(error.message,{},true);}finally{folders.disabled=false;}};const searchWrap=document.querySelector('.wf-search-wrap'),searchRow=document.createElement('div');searchRow.className='agcf-tree-search-row';searchWrap.before(searchRow);searchRow.append(searchWrap,locate,folders);
   const workbench = document.getElementById("workbench");
   workbench.style.height = "100vh";
   window.__agcfPanelRpc = async (method, args = []) => {

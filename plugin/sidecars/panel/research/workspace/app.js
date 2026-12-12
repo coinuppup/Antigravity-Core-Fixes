@@ -131,6 +131,7 @@
     workspaceUris: [],
     workspaceUrisKey: '',
     workspaces: [],
+    workspaceLoadError: '',
     artifacts: [],
     chatLinks: [],
     chatLinksSig: '',
@@ -2669,13 +2670,16 @@
     if (showWs) {
       const hdr = document.createElement('div');
       hdr.className = 'wf-section-hdr';
-      hdr.innerHTML = `<span>Workspaces</span><span>${state.workspaces.length}</span>`;
+      hdr.innerHTML = `<span>工作区与插件常用目录</span><span>${state.workspaces.length}</span>`;
       frag.appendChild(hdr);
+      if(state.workspaceLoadError&&state.workspaces.length){const warning=document.createElement('div');warning.className='wf-empty';warning.textContent=`部分目录未加载：${state.workspaceLoadError}。点击刷新重试。`;frag.appendChild(warning);}
       if (state.workspaces.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'wf-empty';
         empty.style.padding = '8px 12px';
-        empty.textContent = 'No active workspace detected';
+        empty.textContent = state.workspaceLoadError
+          ? `目录加载失败：${state.workspaceLoadError}。点击文件树刷新按钮重试。`
+          : '未检测到当前工作区。可点击“+ 常用目录”添加到插件文件树；这不会修改 Antigravity 工作区。';
         frag.appendChild(empty);
       } else {
         for (const ws of state.workspaces) {
@@ -2683,7 +2687,7 @@
           const bi = fileBadgeInfo({ isDir: true, name: ws.name }, isExp);
           frag.appendChild(createRowEl({
             label: ws.name,
-            subText: '',
+            subText: ws.kind==='global'?'插件常用目录':ws.kind==='external'?'临时定位目录':'当前工作区',
             path: ws.root,
             relPath: ws.name,
             isDir: true,
@@ -2907,11 +2911,18 @@
     state.workspaceUris = [...new Set([...detected,...locatedRoots.keys()])];
     state.workspaceUrisKey = JSON.stringify(state.workspaceUris);
 
-    const data = await apiGetJson('/api/wf/roots', {
-      workspaceUris: state.workspaceUrisKey,
-      artifactLimit: 6,
-    });
-    const global=await apiGetJson('/api/wf/global-roots',{});
+    let data,global;
+    try{
+      [data,global]=await Promise.all([
+        apiGetJson('/api/wf/roots',{workspaceUris:state.workspaceUrisKey,artifactLimit:6}),
+        apiGetJson('/api/wf/global-roots',{}),
+      ]);
+      state.workspaceLoadError='';
+    }catch(error){
+      if(sequence!==rootsSequence)return;
+      state.workspaceLoadError=error.message||'无法读取目录';
+      renderTree();showToast(`文件树加载失败：${state.workspaceLoadError}`);return;
+    }
     if (sequence !== rootsSequence) return;
     state.workspaces = Array.isArray(data.workspaces) ? data.workspaces : [];
     for(const item of [...(global.roots||[]),...locatedRoots.values()]){
@@ -2936,12 +2947,12 @@
     const preloadList = [];
     for (const ws of state.workspaces) {
       if (state.expanded.has(normKey(ws.root)) && !state.dirCache.has(normKey(ws.root))) {
-        preloadList.push(loadDirectory(ws.root, ws.root).catch(() => {}));
+        preloadList.push(loadDirectory(ws.root, ws.root).catch(error => {state.workspaceLoadError ||= error.message||'无法读取工作区目录';}));
       }
     }
     for (const art of state.artifacts) {
       if (state.expanded.has(normKey(art.root)) && !state.dirCache.has(normKey(art.root))) {
-        preloadList.push(loadDirectory(art.root, art.root).catch(() => {}));
+        preloadList.push(loadDirectory(art.root, art.root).catch(error => {state.workspaceLoadError ||= error.message||'无法读取产物目录';}));
       }
     }
     for (const dirPath of state.expanded) {
@@ -2950,7 +2961,7 @@
         const artOwner = state.artifacts.filter(a => pathWithin(dirPath,a.root)).sort((a,b)=>b.root.length-a.root.length)[0];
         if (!wsOwner && !artOwner) continue;
         const rootOwner = wsOwner?.root || artOwner.root;
-        preloadList.push(loadDirectory(dirPath, rootOwner).catch(() => {}));
+        preloadList.push(loadDirectory(dirPath, rootOwner).catch(error => {state.workspaceLoadError ||= error.message||'无法读取目录';}));
       }
     }
     await Promise.all(preloadList);

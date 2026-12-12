@@ -10,7 +10,8 @@ import {
   documentActivity,
 } from "./document-activity.mjs";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join,extname } from "node:path";
+import {supportsDocumentContext} from './research/document-context.mjs';
 import { homedir } from "node:os";
 import { contentDigest, updateDocument } from "./document-store.mjs";
 import { documentSession } from "./pdf-documents.mjs";
@@ -242,7 +243,12 @@ export async function researchRpc(input = {}) {
   }
   if (route.startsWith("/api/ai/")) {
     if (!allowedAi.has(route.slice(8))) throw Error("未知 AI 操作。");
-    if (data.pdfPath) data.pdfPath = await resolvePdf(data);
+    if (data.pdfPath){
+      const candidate=await realpath(localFilePath(data.pdfPath));
+      if(extname(candidate).toLowerCase()==='.pdf')data.pdfPath=await resolvePdf({pdfPath:candidate});
+      else if(supportsDocumentContext(candidate)&&(await stat(candidate)).size<=50*1024*1024)data.pdfPath=candidate;
+      else throw Error('当前文件类型或大小不支持独立问答；可加入主对话草稿。');
+    }
     // Models are configured on the local backend, never sent to PDF rendering code.
     return handleAiApiRoute(route, method, data, aiOptions);
   }

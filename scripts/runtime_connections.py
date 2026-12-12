@@ -101,9 +101,12 @@ def ensure_dependencies(panel, settings):
 def mcp_configuration(settings):
     if not settings.get('mcpEnabled', True):
         return {'mcpServers': {}}
+    args = list(settings.get('mcpArgs', ['./sidecars/panel/research-mcp.mjs']))
+    if args and args[0] == './sidecars/panel/research-mcp.mjs':
+        args[0] = str(Path.home() / '.gemini/config/plugins/antigravity-core-fixes-panel/sidecars/panel/research-mcp.mjs')
     return {'mcpServers': {'core_fixes_pdf': {
         'command': settings.get('mcpCommand') or settings.get('nodeExecutable') or 'node',
-        'args': settings.get('mcpArgs', ['./sidecars/panel/research-mcp.mjs']),
+        'args': args,
     }}}
 
 

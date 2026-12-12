@@ -39,7 +39,7 @@
   const menu = document.createElement("details");
   menu.id = "agcf-research-menu";
   const summary = document.createElement("summary");
-  summary.textContent = "更多";
+  summary.textContent = "PDF 文件";
 
   menu.append(summary);
   const actions = document.createElement("div");
@@ -47,6 +47,11 @@
   menu.append(actions);
   bar.append(menu);
   for(const id of ['agcf-pdf-native','agcf-pdf-export'])actions.append(document.getElementById(id));
+  document.getElementById('agcf-pdf-export').textContent='下载带标注 PDF 副本';
+  const annotationMenu=document.createElement('details');annotationMenu.id='agcf-annotation-menu';
+  const annotationSummary=document.createElement('summary');annotationSummary.textContent='更多标注';annotationMenu.append(annotationSummary);
+  const annotationActions=document.createElement('div');annotationActions.id='agcf-annotation-actions';annotationMenu.append(annotationActions);
+  bar.insertBefore(annotationMenu,bar.querySelector('.agcf-spacer'));
   const add = (text, action, id) => {
     const button = document.createElement("button");
     button.textContent = text;
@@ -195,14 +200,15 @@
       review.append(article);
     }
   }
-  add("审阅", async () => {
+  const reviewButton=add("审阅意见", async () => {
     review.hidden = !review.hidden;
     if (!review.hidden) await loadComments();
   });
+  annotationActions.append(reviewButton);
   const aiButton = add("AI", () => {}, "ai-toggle-btn");
-  aiButton.textContent = "问答";
-  aiButton.title = "模型问答 · 复用 Zotero 翻译配置";
-  actions.append(aiButton);
+  aiButton.textContent = "问当前文件";
+  aiButton.title = "在插件内问当前 PDF；回答保存在本文件的问答面板，不进入主 Agent 对话";
+  bar.append(aiButton);
   aiButton.disabled = true;
   const count = document.createElement("span");
   count.id = "ai-msg-count";
@@ -245,13 +251,7 @@
   };
   aiScript.onerror = () => say("AI 面板加载失败，请刷新阅读器。");
   document.body.append(aiScript);
-  add("选区提问", () =>
-    window.pdfAiChat?.attachFromSelection({
-      kind: "selection",
-      page: app.page,
-      text: getSelection().toString(),
-    }),
-  );
+  const askSelection=()=>window.pdfAiChat?.attachFromSelection({kind:'selection',page:app.page,text:getSelection().toString()});
   function selectionRects() {
     const selection = getSelection();
     if (!selection.rangeCount || !selection.toString().trim())
@@ -293,7 +293,7 @@
     ["下划线", "underline"],
     ["删除线", "strikethrough"],
   ])
-    add(label, async () => {
+    annotationActions.append(add(label, async () => {
       const selected = selectionRects();
       await clean();
       const out = await request("/api/comments/list");
@@ -302,7 +302,7 @@
         annotation: { ...selected, type, comment: "" },
       });
       viewer.reload();
-    });
+    }));
   let pdfSelection = null;
   const selectionActions = document.createElement('div');
   selectionActions.id = 'agcf-selection-actions';
@@ -345,22 +345,21 @@
   selectionAction('批注',()=>{restoreSelection();app.pdfViewer._layerProperties.annotationEditorUIManager.commentSelection('core_fixes_selection');selectionActions.hidden=true;});
   selectionAction('高亮',()=>{restoreSelection();app.pdfViewer._layerProperties.annotationEditorUIManager.highlightSelection('core_fixes_selection');selectionActions.hidden=true;});
   selectionAction('翻译',()=>{const text=pdfSelection?.text;restoreSelection();void window.__agcfTranslateSelection(text);selectionActions.hidden=true;});
+  selectionAction('问当前文件',()=>{restoreSelection();askSelection();selectionActions.hidden=true;});
   async function sendToAgent() {
     const selected=currentSelection()||pdfSelection;
     const text=selected?.text || '';
     const page=selected?.page || app.page;
-    const out=await window.__agcfSendToAgent({path:viewer.path,page,selectedText:text});
-    say('已放入主 Agent 输入框');
+    const payload={path:viewer.path,page,selectedText:text};
+    try{await window.__agcfSendToAgent(payload);window.__agcfDeliveryNotice?.('已加入主对话草稿，尚未发送',payload);}catch(error){window.__agcfDeliveryNotice?.(error.message,payload,true);throw error;}
     selectionActions.hidden=true;
   }
-  selectionAction('评论引用',async()=>{const selected=currentSelection()||pdfSelection;if(!selected)return;const comment=await window.__agcfAskComment(selected.text);if(comment===null)return;await window.__agcfSendToAgent({path:viewer.path,page:selected.page,selectedText:selected.text+(comment?'\n评论：'+comment:'')});say('已放入主 Agent 输入框');selectionActions.hidden=true;});
-  selectionAction('发给 Agent',sendToAgent);
+  selectionAction('引用并附注',async()=>{const selected=currentSelection()||pdfSelection;if(!selected)return;const comment=await window.__agcfAskComment(selected.text);if(comment===null)return;const payload={path:viewer.path,page:selected.page,selectedText:selected.text+(comment?'\n附注：'+comment:'')};try{await window.__agcfSendToAgent(payload);window.__agcfDeliveryNotice?.('已加入主对话草稿，尚未发送',payload);selectionActions.hidden=true;}catch(error){window.__agcfDeliveryNotice?.(error.message,payload,true);}});
+  selectionAction('加入主对话草稿',sendToAgent);
   const agentButton=document.createElement('button');agentButton.type='button';agentButton.id='agcf-pdf-agent';agentButton.textContent='发给 Agent';agentButton.onpointerdown=e=>e.preventDefault();agentButton.onclick=()=>void sendToAgent().catch(e=>say(e.message));bar.append(agentButton);
-  const splitButton=document.createElement('button');splitButton.type='button';splitButton.id='agcf-pdf-split';splitButton.textContent='分栏';splitButton.onclick=()=>{
-    if(viewer.isDirty()){say('请先保存标注，再打开分栏。');return;}
-    window.flushReadingStateNow?.();
-    const url=new URL('/workbench',parent.location.href);url.search=parent.location.search;url.searchParams.set('source',viewer.path);url.searchParams.set('layout','h');parent.location.href=url.href;
-  };actions.append(splitButton);
+  agentButton.textContent='加入主对话草稿';
+  bar.append(aiButton,agentButton,menu);
+  add('刷新 PDF 预览',()=>{if(viewer.isDirty())throw Error('请先保存 PDF 标注，再刷新。');viewer.reload();});
   const detachButton=document.createElement('button');detachButton.type='button';detachButton.id='agcf-pdf-detach';
   const detached=new URLSearchParams(parent.location.search).get('detached')==='1';
   detachButton.textContent=detached?'放回原位':'移出 PDF';detachButton.title=detached?'将当前 PDF 放回插件':'在独立插件窗口中阅读当前 PDF';
@@ -379,30 +378,26 @@
   let locating = false,
     cropping = false,
     areaReview = false;
-  const locate = add("定位源码", () => {
+  const locate = add("定位 TeX 源码", () => {
     locating = !locating;
     locate.setAttribute("aria-pressed", String(locating));
     say("在 PDF 页面中点击需要定位的正文。");
   });
-  add("字数", async () => {
-    const out = await request("/api/wordcount", { path: viewer.path });
-    say(
-      out.stats
-        ? `${out.stats.wordCount} 字词 · 汉字 ${out.stats.cjkChars} · 英文/数字 ${out.stats.enWords}`
-        : out.error || "未找到关联的 LaTeX 源稿",
-    );
-  });
-  add("区域批注", () => {
+  locate.hidden=true;
+  void request('/api/synctex/info').then(info=>{locate.hidden=!(info.available&&info.hasCli);}).catch(()=>{});
+  const areaButton=add("区域批注", () => {
     areaReview = true;
     cropping = true;
     say("拖动框选要批注的图表或公式区域。");
   });
-  const crop = add("框选图表", () => {
+  annotationActions.append(areaButton);
+  const crop = add("添加页面图片区域", () => {
     areaReview = false;
     cropping = !cropping;
     crop.setAttribute("aria-pressed", String(cropping));
     say("在图表左上角按下并拖到右下角，松开后附到 AI 问答。");
   });
+  crop.id='agcf-ai-crop';document.body.append(crop);
   document.addEventListener(
     "click",
     async (event) => {

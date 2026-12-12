@@ -54,9 +54,18 @@
     }else if(element instanceof HTMLTextAreaElement){
      expected=before+(before?'\n\n':'')+text;entry.attempt={element,before,expected};
      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(element,expected);element.dispatchEvent(new Event('input',{bubbles:true}));
+    }else if(element.isContentEditable){
+     // Let the host editor handle the native input event, preserving its own rich nodes.
+     element.focus();
+     const range=document.createRange();range.selectNodeContents(element);range.collapse(false);
+     const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+     const inserted=document.execCommand('insertText',false,(before?'\n\n':'')+text);
+     expected=read();
+     if(!inserted||normalize(expected)===normalize(before)||!normalize(expected).includes(normalize(text)))
+      throw Error('主 Agent 输入框未接收引用；请重试或复制引用。');
+     entry.attempt={element,before,expected};
     }else{
-     // Unsupported editors cannot reliably preserve native mentions or acknowledge writes.
-     throw Error('当前编辑器不支持安全追加引用，请使用主 Agent 输入框。');
+     throw Error('当前编辑器不支持安全追加引用；请复制引用后粘贴到主 Agent 输入框。');
     }
     await waitFrame();check(conversationId,element);
     if(normalize(read())!==normalize(expected))throw Error('引用未通过输入框确认，请重试。');
@@ -77,9 +86,15 @@
  composer.hostAction=(payload={})=>{
   const {hostAction:action,conversationId,requestId}=payload;
   try{check(conversationId);}catch(error){return Promise.resolve({ok:false,error:error.message});}
-  if(!['native','reference','folder'].includes(action)||typeof requestId!=='string'||!requestId)return Promise.resolve({ok:false,error:'宿主操作或请求编号无效。'});
+  if(!['native','reference','folder','focus'].includes(action)||typeof requestId!=='string'||!requestId)return Promise.resolve({ok:false,error:'宿主操作或请求编号无效。'});
    return run(JSON.stringify([conversationId,action,requestId]),JSON.stringify(payload),async()=>{
    check(conversationId);
+   if(action==='focus'){
+    let element=find();
+    if(!element){const restore=document.querySelector('[data-testid="toggle-maximize-pane"]');if(restore&&restore.getAttribute('aria-label')!=='Maximize Pane')restore.click();await waitFrame();check(conversationId);element=find();}
+    if(!element)throw Error('请先展开主 Agent 输入框。');
+    element.focus();return {ok:true,mode:'focused'};
+   }
    if(action==='native'){
     if(typeof payload.path!=='string')throw Error('请选择文件。');
     const open=window.__agcfOpenNativePath;if(!open)throw Error('原生查看入口尚未就绪，请重载插件。');

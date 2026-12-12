@@ -988,16 +988,17 @@
 
     if (msgs.length === 0 && !hasLive) {
       aiState.lastLiveRenderKey = '';
-      const pageTxt = aiState.totalPages > 0 ? `共 ${aiState.totalPages} 页` : '';
+      const generic=Boolean(window.appState?.isGeneric);
+      const pageTxt = !generic&&aiState.totalPages > 0 ? `共 ${aiState.totalPages} 页` : '';
       const hasKey = Boolean(
         aiState.config?.profiles?.find((p) => p.id === aiState.config?.activeProfileId)?.hasApiKey ||
         aiState.config?.profiles?.find((p) => p.id === aiState.config?.activeProfileId)?.presetId === 'ollama'
       );
       listEl.innerHTML = `
         <div class="ai-empty-hero">
-          <div class="ai-empty-title">PDF 伴读助手已就绪 ${pageTxt ? `· ${esc(pageTxt)}` : ''}</div>
+          <div class="ai-empty-title">${generic?'文档问答':'PDF 伴读助手'}已就绪 ${pageTxt ? `· ${esc(pageTxt)}` : ''}</div>
           <div class="ai-empty-desc">
-            对话历史已按当前 PDF 路径自动绑定存储。支持直接读图与公式、划词/截图后点击「问 AI」、检索同类文献，以及调用 Python 对曲线进行像素级定量提取。
+            ${generic?'对话历史绑定当前文件。文本与 Office 文件依据可提取的文字；图片会作为原图附带。Office 图形与复杂排版可能无法提取。':'对话历史已按当前 PDF 路径自动绑定存储。支持直接读图与公式、划词/截图后点击「问 AI」、检索同类文献，以及调用 Python 对曲线进行像素级定量提取。'}
             ${!hasKey ? '<br><br>当前尚未配置 API Key，可点击右上角齿轮从 Zotero 一键导入或手动填写。' : ''}
           </div>
           <div class="ai-quick-chips">
@@ -1368,7 +1369,7 @@
 
       <div class="ai-scope-bar">
         <div class="ai-scope-left">
-          <span class="ai-scope-badge" title="对话历史仅绑定当前 PDF 路径 · 发送页码范围">${esc(scopeLabel)}</span>
+          <span class="ai-scope-badge" title="对话历史绑定当前文件">${esc(window.appState?.isGeneric?'当前文件':scopeLabel)}</span>
           <input type="text" class="ai-range-input" data-ai-el="page-range" value="${esc(curPageRange)}" placeholder="页码 1-15" title="留空自动；大文件可填区间如 25-45" />
           ${aiState.oversizedDefault ? `<button type="button" class="ai-btn" data-ai-act="near-pages" title="以当前页为中心截取前后页">当前页±8</button>` : ''}
         </div>
@@ -1402,7 +1403,7 @@
 
       <div class="ai-composer-wrap">
         <div class="ai-draft-atts" data-ai-el="draft-atts"></div>
-        <textarea class="ai-composer-input" data-ai-el="input" placeholder="围绕当前 PDF 提问…（Enter 发送，Shift+Enter 换行；支持先划词/截图再点「问 AI」）"></textarea>
+        <textarea class="ai-composer-input" data-ai-el="input" placeholder="${window.appState?.isGeneric?'围绕当前文件提问…（Enter 发送，Shift+Enter 换行）':'围绕当前 PDF 提问…（Enter 发送，Shift+Enter 换行；支持先划词/截图再点「问 AI」）'}"></textarea>
         <div class="ai-composer-bar">
           <select class="ai-model-select" data-ai-el="model-select" title="快速切换模型配置">
             ${profiles.map((p) => `<option value="${esc(p.id)}"${p.id === activeProfileId ? ' selected' : ''}>${esc(p.label || p.model)}</option>`).join('')}
@@ -1582,7 +1583,7 @@
   async function sendChat({ text = '', quickAction = '' } = {}) {
     const pdfPath = getActivePdfPath();
     if (!pdfPath) {
-      showToast('请先打开一份 PDF 文档');
+      showToast('请先打开一份文件');
       return;
     }
     await ensureConfigLoaded();

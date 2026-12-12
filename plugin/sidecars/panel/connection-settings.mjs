@@ -25,7 +25,9 @@ export function validateConnections(input){
 }
 async function atomic(file,value){const serialized=JSON.stringify(value,null,2)+'\n';try{if(await readFile(file,'utf8')===serialized)return;}catch{}await mkdir(dirname(file),{recursive:true});const temp=file+'.'+randomUUID()+'.tmp';try{await writeFile(temp,JSON.stringify(value,null,2)+'\n',{mode:0o600});await rename(temp,file);}finally{await unlink(temp).catch(()=>{});}}
 export function mcpConfiguration(settings=readConnections()){
- return {mcpServers:settings.mcpEnabled?{core_fixes_pdf:{command:settings.mcpCommand||settings.nodeExecutable||'node',args:settings.mcpArgs}}:{}};
+ const args=[...settings.mcpArgs];
+ if(args[0]==='./sidecars/panel/research-mcp.mjs')args[0]=join(pluginRoot(),'sidecars','panel','research-mcp.mjs');
+ return {mcpServers:settings.mcpEnabled?{core_fixes_pdf:{command:settings.mcpCommand||settings.nodeExecutable||'node',args}}:{}};
 }
 let writes=Promise.resolve();
 export function saveConnections(patch){

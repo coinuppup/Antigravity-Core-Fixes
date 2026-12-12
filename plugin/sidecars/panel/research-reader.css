@@ -52,3 +52,21 @@ body[data-agcf-workbench=true] #agcf-pdf-crumb {display:none}
 .agcf-reader-modes{top:calc(var(--agcf-pdf-toolbar-height,36px) + 6px);right:10px;padding:2px;border-radius:6px;box-shadow:0 2px 6px #0001;display:block}.agcf-reader-modes summary{font:11px system-ui;list-style:none;cursor:pointer;padding:3px 7px;line-height:18px}.agcf-reader-modes summary::-webkit-details-marker{display:none}.agcf-reader-modes>div{display:flex;flex-direction:column;align-items:stretch}.agcf-reader-modes:not([open])>div{display:none}.agcf-reader-modes button{font-size:11px;padding:6px 8px;text-align:left}.agcf-reader-modes:has(+*){max-width:170px}
 
 .agcf-reader-modes{position:static;display:flex;flex:none;gap:2px;margin-left:auto;padding:0;border:0;box-shadow:none;background:transparent}.agcf-reader-modes[hidden]{display:none!important}.agcf-reader-modes button{font:11px system-ui;padding:5px 7px;border:1px solid var(--ag-line);text-align:center}
+#agcf-pdf-tools{flex-wrap:wrap;overflow:visible;padding:4px 8px;gap:3px}
+#agcf-pdf-tools :is(#ai-toggle-btn,#agcf-pdf-agent){font-weight:600;border:1px solid var(--ag-line);background:var(--ag-bg)}
+#agcf-pdf-tools #agcf-pdf-agent{margin-left:0}
+#agcf-annotation-menu{position:relative;flex:none}
+#agcf-annotation-menu summary{cursor:pointer;list-style:none;padding:5px 8px;border-radius:5px;font:12px system-ui;white-space:nowrap}
+#agcf-annotation-menu summary::-webkit-details-marker{display:none}
+#agcf-annotation-menu[open] summary,#agcf-annotation-menu summary:hover{background:var(--ag-hover)}
+#agcf-annotation-actions{position:fixed;left:10px;top:var(--agcf-pdf-toolbar-height,36px);z-index:20000;display:flex;flex-direction:column;min-width:160px;padding:6px;border:1px solid var(--ag-line);border-radius:7px;background:var(--ag-bg);box-shadow:0 4px 14px #0003}
+#agcf-annotation-actions button{text-align:left!important;justify-content:flex-start!important;padding:7px 9px!important}
+#agcf-research-actions{width:220px}
+#agcf-ai-crop{display:none;position:fixed;right:16px;top:calc(var(--agcf-pdf-toolbar-height,36px) + 7px);z-index:10004;padding:5px 8px;border:1px solid var(--ag-line);border-radius:5px;background:var(--ag-bg);color:var(--ag-fg);font:12px system-ui;cursor:pointer}
+body.ai-pane-open #agcf-ai-crop{display:block}
+#agcf-delivery-notice{position:fixed;right:12px;bottom:28px;z-index:25000;width:min(350px,calc(100vw - 24px));box-sizing:border-box;padding:12px;border:1px solid var(--ag-line);border-radius:9px;background:var(--ag-bg);color:var(--ag-fg);box-shadow:0 8px 24px #0003;font:12px/1.5 system-ui}
+#agcf-delivery-notice p{margin:6px 0 9px;overflow-wrap:anywhere}
+#agcf-delivery-notice>div{display:flex;gap:5px;justify-content:flex-end}
+#agcf-delivery-notice button{font:inherit;border:1px solid var(--ag-line);border-radius:5px;padding:4px 7px;background:var(--ag-bg);color:inherit;cursor:pointer}
+#agcf-delivery-notice button[hidden]{display:none}
+@media(max-width:760px){#agcf-pdf-tools .agcf-spacer{display:none}#agcf-pdf-tools #agcf-page-controls{order:2}#agcf-pdf-tools #ai-toggle-btn,#agcf-pdf-tools #agcf-pdf-agent{order:3}}

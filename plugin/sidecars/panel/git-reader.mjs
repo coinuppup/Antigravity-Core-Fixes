@@ -1,4 +1,4 @@
-/* Deliberately read-only: no checkout, index update, commit, push or shell. */
+/* Read operations stay separate from explicit local stage and commit actions. */
 import { execFile } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +17,7 @@ function git(cwd,args,{partial=false}={}) {
     });
   });
 }
-async function repoAt(value){let dir=await realpath(localFilePath(value));if(!(await stat(dir)).isDirectory())dir=path.dirname(dir);return (await git(dir,['rev-parse','--show-toplevel'])).text.trim();}
+async function repoAt(value){const local=localFilePath(value);let dir=await realpath(local).catch(error=>error.code==='ENOENT'?realpath(path.dirname(local)):Promise.reject(error));if(!(await stat(dir)).isDirectory())dir=path.dirname(dir);return (await git(dir,['rev-parse','--show-toplevel'])).text.trim();}
 function relativeFile(value){if(typeof value!=='string'||!value||value.includes('\0')||value.includes('\\')||path.posix.isAbsolute(value)||value.split('/').includes('..'))throw Error('历史文件路径必须位于仓库内。');return value;}
 function hash(value){if(typeof value!=='string'||!(/^[a-f\d]{40}$|^[a-f\d]{64}$/i).test(value))throw Error('请选择列表中的有效提交。');return value;}
 export async function gitRead(request) {
@@ -58,4 +58,38 @@ export async function gitRead(request) {
   const result=await git(root,['show','--no-ext-diff','--no-textconv',object],{partial:true});
   if(result.text.includes('\0'))throw Error('这是二进制历史文件，请查看提交差异摘要。');
   return {root,file:name,...result};
+}
+
+function writeGit(cwd,args) {
+  return new Promise((resolve,reject)=>{
+    execFile('git',['--literal-pathspecs','--no-pager','-C',cwd,...args],{
+      encoding:'utf8',timeout:30000,maxBuffer:1024*1024,windowsHide:true,
+      env:{...process.env,GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_COUNT:'0'},
+    },(error,stdout,stderr)=>{
+      if(error)return reject(Error(String(stderr||error.message).trim().slice(0,500)||'Git 操作失败'));
+      resolve({text:stdout.trim()});
+    });
+  });
+}
+export async function gitWrite(request) {
+  if(!request||typeof request!=='object')throw Error('Git 操作参数无效。');
+  if(!['stage','unstage','commit'].includes(request.action))throw Error('只支持本地暂存和提交。');
+  const root=await repoAt(request.path);
+  if(request.action==='commit'){
+    const message=String(request.message||'').trim();
+    if(!message||message.length>200||/[\r\n\0]/.test(message))throw Error('请输入 1–200 字的单行提交说明。');
+    const staged=(await git(root,['diff','--cached','--name-only','--'])).text.trim();
+    if(!staged)throw Error('没有已暂存的文件，请先暂存。');
+    const result=await writeGit(root,['commit','-m',message]);
+    return {ok:true,root,summary:result.text};
+  }
+  const file=localFilePath(request.file);
+  const canonical=await realpath(file).catch(async error=>{
+    if(error.code!=='ENOENT')throw error;
+    return path.join(await realpath(path.dirname(file)),path.basename(file));
+  });
+  const relative=path.relative(root,canonical);
+  if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw Error('只能操作当前仓库内的文件。');
+  await writeGit(root,request.action==='stage'?['add','-A','--',relative]:['restore','--staged','--',relative]);
+  return {ok:true,root,file:relative};
 }

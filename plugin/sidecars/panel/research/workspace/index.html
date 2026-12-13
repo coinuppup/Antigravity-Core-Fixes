@@ -342,14 +342,6 @@
     </div>
   </div>
   <div id="wf-more-popover" class="wf-more-popover" style="display:none;" role="menu" aria-label="工作台更多操作">
-    <button id="quote-current-file-btn" class="wf-more-item" type="button" title="将当前打开的文件精简路径送入主对话框并换行">
-      <span class="wf-more-text">
-        <span class="wf-more-title">引用当前文件路径</span>
-        <span class="wf-more-sub">生成精简路径并换行送入对话</span>
-      </span>
-      <span class="wf-more-kbd">引用</span>
-    </button>
-    <div class="wf-ctx-sep"></div>
     <button id="popover-toggle-btn" class="wf-more-item" type="button" title="划词浮窗：选中对话中的文献或文件引用时弹出打开确认" aria-pressed="false">
       <span class="wf-more-text">
         <span class="wf-more-title">Peek · 划词识别打开</span>
@@ -357,16 +349,6 @@
       </span>
       <span id="popover-toggle-pill" class="wf-more-pill">OFF</span>
     </button>
-    <div class="wf-more-row-split">
-      <button id="quote-paste-btn" class="wf-more-item wf-more-item-main" type="button" title="自动引用到对话框：在 PDF / MD / HTML / 代码中按 Ctrl+L 或点击引用时自动填入主对话框" aria-pressed="true">
-        <span class="wf-more-text">
-          <span class="wf-more-title">Quote · 自动直塞对话</span>
-          <span id="quote-calibrate-state" class="wf-more-sub">自动定位对话框 · 支持 PDF/MD/HTML/代码</span>
-        </span>
-        <span id="quote-paste-pill" class="wf-more-pill active">ON</span>
-      </button>
-      <button id="quote-calibrate-btn" class="wf-more-subbtn" type="button" title="手动校准左侧 Antigravity 对话输入框点击坐标">校准</button>
-    </div>
     <button id="auto-follow-btn" class="wf-more-item" type="button" title="Auto-open newly created or updated files (Workflow Hooks)" aria-pressed="false">
       <span class="wf-more-text">
         <span class="wf-more-title">Auto · 自动跟随输出</span>
@@ -392,13 +374,15 @@
   </div>
   <div id="wf-ctx-menu" class="wf-ctx-menu" style="display:none;" role="menu"></div>
   <div id="wf-selection-pill" class="wf-selection-pill" style="display:none;" role="toolbar" aria-label="引用选中文字到对话">
-    <button type="button" id="wf-sel-quote-btn" class="wf-sel-pill-btn primary" title="生成精简路径与行号引用并送入主对话框 (Ctrl+L)">引用到对话 <kbd>Ctrl+L</kbd></button>
+    <button type="button" id="wf-sel-ask-btn" class="wf-sel-pill-btn" title="在插件内针对选区提问">问选区</button>
+    <button type="button" id="wf-sel-quote-btn" class="wf-sel-pill-btn primary" title="将选区加入主对话草稿 (Ctrl+L)">加入主对话草稿 <kbd>Ctrl+L</kbd></button>
     <span class="wf-sel-pill-sep"></span>
-    <button type="button" id="wf-sel-append-btn" class="wf-sel-pill-btn" title="添加评论后暂存引用">+ 评论</button>
+    <button type="button" id="wf-sel-append-btn" class="wf-sel-pill-btn" title="给引用添加附注，内容会保留在待加入草稿中">附注并暂存</button>
   </div>
   <div id="wf-quote-tray" class="wf-quote-tray" style="display:none;" role="region" aria-label="待加入对话的引用">
     <span id="wf-qt-count" class="wf-qt-count">已暂存 0 条引用</span>
-    <button type="button" id="wf-qt-send-btn" class="wf-btn wf-btn-accent wf-qt-btn">全部送入</button>
+    <div id="wf-qt-items" class="wf-qt-items" aria-label="暂存的引用和附注"></div>
+    <button type="button" id="wf-qt-send-btn" class="wf-btn wf-btn-accent wf-qt-btn">加入主对话草稿</button>
     <button type="button" id="wf-qt-copy-btn" class="wf-btn wf-qt-btn">复制全部</button>
     <button type="button" id="wf-qt-clear-btn" class="wf-btn wf-qt-btn">清空</button>
   </div>

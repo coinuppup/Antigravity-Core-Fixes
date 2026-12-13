@@ -130,6 +130,7 @@
   const state = {
     workspaceUris: [],
     workspaceUrisKey: '',
+    hostWorkspaceUris: [],
     workspaces: [],
     workspaceLoadError: '',
     artifacts: [],
@@ -153,7 +154,12 @@
     popoverEnabled: false,
     autoPasteToChat: true,
     chatAnchorCalibrated: false,
-    quoteQueue: [],
+    quoteQueue: (() => {
+      try {
+        const items = JSON.parse(scopedStorage.getItem('agcf-quote-queue') || '[]');
+        return Array.isArray(items) ? items.filter(item => typeof item === 'string').slice(0, 30) : [];
+      } catch { return []; }
+    })(),
     activeDocSelection: null,
     autoFollow: (() => {
       try { return scopedStorage.getItem(AUTO_FOLLOW_KEY) === '1'; } catch { return false; }
@@ -237,8 +243,10 @@
     ctxMenu: document.getElementById('wf-ctx-menu'),
     selectionPill: document.getElementById('wf-selection-pill'),
     selQuoteBtn: document.getElementById('wf-sel-quote-btn'),
+    selAskBtn: document.getElementById('wf-sel-ask-btn'),
     selAppendBtn: document.getElementById('wf-sel-append-btn'),
     quoteTray: document.getElementById('wf-quote-tray'),
+    quoteItems: document.getElementById('wf-qt-items'),
     qtCount: document.getElementById('wf-qt-count'),
     qtSendBtn: document.getElementById('wf-qt-send-btn'),
     qtCopyBtn: document.getElementById('wf-qt-copy-btn'),
@@ -367,6 +375,11 @@
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
     return data;
+  }
+
+  async function saveWorkbenchDefault(patch) {
+    const defaults = await apiPostJson('/api/wf/defaults', patch);
+    try { scopedStorage.setItem('agcf-workbench-defaults-applied', JSON.stringify([defaults.autoFollowOutputs, defaults.multiRowTabs, defaults.fileTreeSide])); } catch {}
   }
 
   let sessionHydrated = false;
@@ -556,7 +569,7 @@
   }
 
   function updateMoreDot() {
-    const anyOn = Boolean(state.popoverEnabled || state.autoPasteToChat || state.autoFollow || layoutPrefs.tabWrap);
+    const anyOn = Boolean(state.popoverEnabled || state.autoFollow || layoutPrefs.tabWrap);
     el.moreBtn?.classList.toggle('has-active', anyOn);
   }
 
@@ -667,28 +680,29 @@
 
   async function detectWorkspaceUris() {
     const sp = new URLSearchParams(window.location.search);
-    const multi = sp.get('workspaceUris') || '';
-    if (multi) {
+    const raw = sp.get('workspaceUris') || sp.get('workspaceUri') || sp.get('workspace') || '';
+    let fallback = [];
+    if (raw) {
       try {
-        const parsed = JSON.parse(multi);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed.filter((u) => typeof u === 'string' && u.trim());
-      } catch {}
-    }
-    const single = sp.get('workspaceUri') || sp.get('workspace') || '';
-    if (single) {
-      try {const list=JSON.parse(single);if(Array.isArray(list))return list.filter(uri=>typeof uri==='string'&&uri.trim());}catch{}
-      return [single];
+        const parsed = JSON.parse(raw);
+        fallback = Array.isArray(parsed) ? parsed : [raw];
+      } catch { fallback = [raw]; }
+      fallback = fallback.filter(uri => typeof uri === 'string' && uri.trim());
     }
     if (window.sidecar && typeof window.sidecar.getWorkspaceUris === 'function') {
       try {
         const uris = await Promise.race([
           window.sidecar.getWorkspaceUris(),
-          new Promise((r) => setTimeout(() => r(null), 2500)),
+          new Promise(resolve => setTimeout(() => resolve(null), 2500)),
         ]);
-        if (Array.isArray(uris) && uris.length > 0) return uris.filter((u) => typeof u === 'string' && u.trim());
+        if (Array.isArray(uris)) {
+          const current = uris.filter(uri => typeof uri === 'string' && uri.trim());
+          return current.length || !sp.has('detached') ? current : fallback;
+        }
       } catch {}
+      return fallback.length ? fallback : null;
     }
-    return [];
+    return fallback;
   }
 
   // Context Menu (Strictly native Antigravity/VS Code English labels)
@@ -722,7 +736,7 @@
     }
 
     if (item.path && !item.isMemory) {
-      if(state.workspaces.some(root=>root.kind==='global'&&normKey(root.root)===normKey(item.path)))menuItems.push({label:'移除常用目录',onClick:async()=>{await apiPostJson('/api/wf/global-roots',{action:'remove',path:item.path});await refreshRoots(true);}});
+      if(state.workspaces.some(root=>(root.kind==='global'||root.alsoGlobal)&&normKey(root.root)===normKey(item.path)))menuItems.push({label:'移除常用目录',onClick:async()=>{await apiPostJson('/api/wf/global-roots',{action:'remove',path:item.path});await refreshRoots(true);}});
       menuItems.push({label:'引用到当前对话',onClick:()=>window.__agcfHostAction('reference',{path:item.path})});
       if(!item.isDir)menuItems.push({label:'在反重力中打开',onClick:()=>window.__agcfOpenNativeFile(item.path)});
       menuItems.push({
@@ -2908,7 +2922,9 @@
     const sequence = ++rootsSequence;
     const detected = await detectWorkspaceUris();
     if (sequence !== rootsSequence) return;
-    state.workspaceUris = [...new Set([...detected,...locatedRoots.keys()])];
+    if (detected !== null) state.hostWorkspaceUris = detected;
+    const detectionError = detected === null ? '当前工作区读取超时，点击文件树刷新按钮重试。' : '';
+    state.workspaceUris = [...new Set([...state.hostWorkspaceUris,...locatedRoots.keys()])];
     state.workspaceUrisKey = JSON.stringify(state.workspaceUris);
 
     let data,global;
@@ -2917,7 +2933,7 @@
         apiGetJson('/api/wf/roots',{workspaceUris:state.workspaceUrisKey,artifactLimit:6}),
         apiGetJson('/api/wf/global-roots',{}),
       ]);
-      state.workspaceLoadError='';
+      state.workspaceLoadError=detectionError;
     }catch(error){
       if(sequence!==rootsSequence)return;
       state.workspaceLoadError=error.message||'无法读取目录';
@@ -2928,7 +2944,7 @@
     for(const item of [...(global.roots||[]),...locatedRoots.values()]){
       const existing=state.workspaces.find(root=>normKey(root.root)===normKey(item.root));
       if(!existing)state.workspaces.push(item);
-      else if(item.kind==='global')existing.kind='global';
+      else if(item.kind==='global')existing.alsoGlobal=true;
     }
     state.artifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
     state.workspaceUris = [...new Set([...state.workspaceUris,...state.workspaces.map(root=>root.root)])];
@@ -4158,14 +4174,24 @@
   }
 
   function renderQuoteTray() {
-    if (!el.quoteTray) return;
     const count = state.quoteQueue.length;
-    if (count === 0) {
-      el.quoteTray.style.display = 'none';
-      return;
-    }
-    if (el.qtCount) el.qtCount.textContent = `已暂存 ${count} 条引用`;
-    el.quoteTray.style.display = 'inline-flex';
+    try { scopedStorage.setItem('agcf-quote-queue', JSON.stringify(state.quoteQueue)); } catch {}
+    if (!el.quoteTray) return;
+    el.quoteTray.style.display = count ? 'flex' : 'none';
+    if (el.qtCount) el.qtCount.textContent = '待加入主对话草稿 · ' + count + ' 条';
+    if (!el.quoteItems) return;
+    el.quoteItems.replaceChildren();
+    state.quoteQueue.forEach((item, index) => {
+      const row = document.createElement('article');
+      const content = document.createElement('pre');
+      content.textContent = item;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '移除这条';
+      remove.onclick = () => { state.quoteQueue.splice(index, 1); renderQuoteTray(); };
+      row.append(content, remove);
+      el.quoteItems.append(row);
+    });
   }
 
   function hideDocSelectionPill() {
@@ -4274,7 +4300,7 @@
           }
         }
       }
-      return null;
+      // A focused editor with no selected text must not block a visible document selection.
     }
 
     // 2. Check DOM selection in Markdown or Source code table
@@ -4336,9 +4362,9 @@
     if (!formatted.text) return;
     if (appendOnly) {
       const comment=await window.__agcfAskComment(payload.selectedText);if(comment===null)return;
-      state.quoteQueue.push(formatted.text+(comment?'\n评论：'+comment:''));
+      state.quoteQueue.push(formatted.text+(comment?'\n附注：'+comment:''));
       renderQuoteTray();
-      showToast(`已追加到暂存队列 (${state.quoteQueue.length})`);
+      showToast(`已暂存引用与附注，可在下方查看内容（${state.quoteQueue.length} 条）`);
       return;
     }
     await dispatchQuoteToChat(formatted.text, { preserveClipboard: false, metaLabel: formatted.metaLabel });
@@ -4379,6 +4405,11 @@
   if (el.selectionPill) {
     el.selectionPill.addEventListener('mousedown', (e) => e.preventDefault());
   }
+  el.selAskBtn?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    void window.__agcfAskCurrentFile?.().catch(error => showToast(error.message));
+  });
   el.selQuoteBtn?.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -4406,6 +4437,7 @@
     state.quoteQueue = [];
     renderQuoteTray();
   });
+  renderQuoteTray();
 
   el.workbench?.addEventListener('pointerdown', (e) => {
     suppressExternalSelectionPopover(900);
@@ -4438,7 +4470,14 @@
     const sel = window.getSelection ? window.getSelection() : null;
     if (!sel || sel.isCollapsed || !sel.toString().trim()) {
       hideDocSelectionPill();
+      return;
     }
+    requestAnimationFrame(() => {
+      const captured = captureActiveDocSelection();
+      if (!captured) return;
+      state.activeDocSelection = captured;
+      showDocSelectionPill(captured.anchorRect);
+    });
   });
 
   document.addEventListener('scroll', () => {
@@ -4744,6 +4783,7 @@
 
   el.tabWrapToggleBtn?.addEventListener('click', () => {
     layoutPrefs.tabWrap = !layoutPrefs.tabWrap;
+    void saveWorkbenchDefault({ multiRowTabs: layoutPrefs.tabWrap }).catch(error => showToast('默认设置保存失败：' + error.message));
     applyLayoutPrefs();
     persistLayoutPrefs();
     showToast(layoutPrefs.tabWrap ? '多行标签页：已开启' : '多行标签页：紧凑单行自适应');
@@ -4791,6 +4831,7 @@
   syncAutoFollowUi();
   el.autoFollowBtn?.addEventListener('click', () => {
     state.autoFollow = !state.autoFollow;
+    void saveWorkbenchDefault({ autoFollowOutputs: state.autoFollow }).catch(error => showToast('默认设置保存失败：' + error.message));
     try { scopedStorage.setItem(AUTO_FOLLOW_KEY, state.autoFollow ? '1' : '0'); } catch {}
     syncAutoFollowUi();
     scheduleSessionSave(300);
@@ -4814,6 +4855,7 @@
 
   el.swapLayoutBtn?.addEventListener('click', () => {
     layoutPrefs.treeSide = layoutPrefs.treeSide === 'left' ? 'right' : 'left';
+    void saveWorkbenchDefault({ fileTreeSide: layoutPrefs.treeSide }).catch(error => showToast('默认设置保存失败：' + error.message));
     applyLayoutPrefs();
     persistLayoutPrefs();
   });
@@ -5039,6 +5081,18 @@
   async function boot() {
     initNativeThemeSync(apiGetJson);
     const restored = await restoreSessionFromDisk();
+    try {
+      const defaults = await apiGetJson('/api/wf/defaults');
+      const signature = JSON.stringify([defaults.autoFollowOutputs, defaults.multiRowTabs, defaults.fileTreeSide]);
+      const previous = scopedStorage.getItem('agcf-workbench-defaults-applied');
+      const preserveLegacy = previous === null && scopedStorage.getItem(LAYOUT_STORAGE_KEY) !== null;
+      if (!preserveLegacy && previous !== signature) {
+        state.autoFollow = Boolean(defaults.autoFollowOutputs);
+        layoutPrefs.tabWrap = Boolean(defaults.multiRowTabs);
+        layoutPrefs.treeSide = defaults.fileTreeSide === 'left' ? 'left' : 'right';
+      }
+      scopedStorage.setItem('agcf-workbench-defaults-applied', signature);
+    } catch (error) { showToast('工作台默认设置读取失败：' + error.message); }
     syncAutoFollowUi();
     applyLayoutPrefs();
     initSplitter();
@@ -5086,7 +5140,7 @@
     }, 30000);
     scheduleLoop(async () => {
       const nextWs = await detectWorkspaceUris();
-      if (JSON.stringify(nextWs) !== state.workspaceUrisKey) {
+      if (nextWs === null || JSON.stringify(nextWs) !== JSON.stringify(state.hostWorkspaceUris)) {
         await refreshRoots(false);
         if (!state.chatSectionCollapsed) await refreshChatLinks();
       }

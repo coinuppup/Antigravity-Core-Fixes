@@ -167,7 +167,7 @@
   window.__agcfAskComment=text=>new Promise(resolve=>{
     const dialog=document.createElement('dialog');dialog.className='agcf-comment-dialog';
     const title=document.createElement('strong');title.textContent='给引用添加附注';const quote=document.createElement('blockquote');quote.textContent=String(text||'').slice(0,500);
-    const input=document.createElement('textarea');input.setAttribute('aria-label','评论内容');input.placeholder='补充你的问题或修改要求…';input.rows=4;
+    const input=document.createElement('textarea');input.setAttribute('aria-label','引用附注');input.placeholder='补充你的问题或修改要求…';input.rows=7;
     const footer=document.createElement('footer'),cancel=document.createElement('button'),save=document.createElement('button');cancel.textContent='取消';save.textContent='确认附注';cancel.type=save.type='button';
     let finished=false;const finish=value=>{if(finished)return;finished=true;dialog.close();dialog.remove();resolve(value);};cancel.onclick=()=>finish(null);save.onclick=()=>finish(input.value.trim());dialog.addEventListener('cancel',event=>{event.preventDefault();finish(null);});
     footer.append(cancel,save);dialog.append(title,quote,input,footer);document.body.append(dialog);dialog.showModal();input.focus();

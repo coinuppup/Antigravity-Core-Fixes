@@ -8,26 +8,29 @@
 }
 
 #agcf-pdf-savebar {display:none}
-#agcf-pdf-tools {top:0; justify-content:space-between; flex-wrap:nowrap; padding-inline:6px; gap:4px}
-#agcf-reader-actions, #agcf-reader-navigation {display:flex; align-items:center; flex:none; gap:2px; min-width:0}
+#agcf-pdf-tools {top:0; justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:thin; padding:4px 6px; gap:4px}
+#agcf-reader-actions, #agcf-reader-navigation {display:flex; align-items:center; gap:2px; min-width:0}
+#agcf-reader-actions {flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap}
+#agcf-reader-navigation {flex:0 0 auto;white-space:nowrap}
 #agcf-reader-navigation {margin-left:auto}
-#agcf-pdf-tools #agcf-reader-actions > [data-agcf-pdf-mode]:not([data-agcf-pdf-mode="9"]) {display:none}
+
 #agcf-pdf-tools :is(#agcf-review-toggle,#agcf-write-comment,#agcf-pdf-translate,[data-agcf-pdf-mode="9"]) {padding-inline:5px}
 #agcf-pdf-tools :is(button,summary)[aria-expanded="true"] {background:var(--ag-selected)}
 #ai-toggle-btn {min-width:52px; font-weight:600}
-#agcf-research-menu {position:relative; flex:none}
-#agcf-research-menu summary {display:grid; place-items:center; list-style:none; width:26px; height:26px; border-radius:5px; cursor:pointer}
-#agcf-research-menu summary::-webkit-details-marker {display:none}
+#agcf-research-menu,#agcf-annotation-menu {position:relative; flex:none}
+#agcf-research-menu summary,#agcf-annotation-menu summary {display:grid; place-items:center; list-style:none; min-height:26px; padding:0 7px; border-radius:5px; cursor:pointer}
+#agcf-research-menu summary::-webkit-details-marker,#agcf-annotation-menu summary::-webkit-details-marker {display:none}
 #agcf-research-menu summary:focus-visible {outline:2px solid #5174bd; outline-offset:-2px}
 #agcf-research-menu[open] summary, #agcf-research-menu summary:hover {background:var(--ag-hover)}
-#agcf-research-actions {
+#agcf-research-actions,#agcf-annotation-actions {
   position:fixed; top:var(--reader-toolbar); left:6px; width:min(228px,calc(100vw - 12px)); max-height:calc(100dvh - var(--reader-toolbar) - var(--reader-footer));
   box-sizing:border-box; overflow:auto; display:flex; flex-direction:column; padding:5px; z-index:20000;
   background:var(--ag-bg); border:1px solid var(--ag-line); border-radius:7px; box-shadow:0 4px 14px #0003;
 }
-#agcf-pdf-tools #agcf-research-actions button {justify-content:flex-start; text-align:left; height:auto; min-height:30px; white-space:normal}
+#agcf-annotation-actions {left:6px}
+#agcf-pdf-tools #agcf-research-actions button,#agcf-pdf-tools #agcf-annotation-actions button {justify-content:flex-start; text-align:left; height:auto; min-height:30px; white-space:normal}
 #agcf-pdf-tools #agcf-research-actions .agcf-compact-command {display:none}
-#agcf-pdf-tools #agcf-research-actions button[hidden] {display:none}
+#agcf-pdf-tools #agcf-research-actions button[hidden],#agcf-pdf-tools #agcf-annotation-actions button[hidden] {display:none}
 .agcf-reader-modes[hidden] {display:none}
 
 #outerContainer {top:var(--reader-toolbar); bottom:var(--reader-footer)}
@@ -101,7 +104,7 @@ body[data-reader-panel]:not([data-reader-panel=""]) #outerContainer {right:var(-
 @media (max-width:420px) {
   #agcf-pdf-tools {padding-inline:3px; gap:2px}
   #agcf-reader-actions, #agcf-reader-navigation {gap:0}
-  #agcf-pdf-tools :is(#agcf-pdf-translate,[data-agcf-pdf-mode="9"],#agcf-zoom-out,#agcf-zoom-in) {display:none}
+
   #agcf-pdf-tools #agcf-research-actions .agcf-compact-command:not([hidden]) {display:inline-flex}
   #agcf-page-controls button {padding-inline:3px}
   #agcf-page-number {width:27px}
@@ -119,3 +122,33 @@ body[data-reader-panel]:not([data-reader-panel=""]) #outerContainer {right:var(-
 #agcf-delivery-notice[data-transient] strong {overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-right:auto}
 #agcf-delivery-notice[data-transient] p {display:none}
 #agcf-delivery-notice[data-transient] button {padding:0 4px; white-space:nowrap}
+
+/* Selection actions live by the selected text; file and TeX actions stay visible. */
+#agcf-annotation-menu {order:90}
+#agcf-annotation-menu summary {width:28px; padding:0; border:1px solid var(--ag-line)}
+#agcf-annotation-menu summary svg {width:16px; height:16px; fill:currentColor; stroke:none}
+#agcf-pdf-tools #agcf-pdf-tex-locate {border:1px solid var(--ag-line); color:var(--ag-fg); font-weight:650; padding-inline:8px}
+#agcf-pdf-tools #agcf-pdf-tex-locate[data-available=true]::before {content:'';width:6px;height:6px;border-radius:50%;background:#1aa987}
+#agcf-pdf-tools #agcf-pdf-tex-locate[data-available=false] {opacity:.7}
+#agcf-pdf-tools :is(#agcf-pdf-locate,#agcf-pdf-export,#agcf-pdf-tex-locate) {min-width:28px}
+#agcf-selection-menu[hidden] {display:none}
+#agcf-selection-menu {
+  position:fixed;z-index:21000;display:flex;flex-wrap:wrap;align-items:center;gap:3px;
+  max-width:min(480px,calc(100vw - 12px));padding:5px;background:var(--ag-bg);
+  color:var(--ag-fg);border:1px solid var(--ag-line);border-radius:8px;
+  box-shadow:0 6px 22px #0004;font:13px system-ui;
+}
+#agcf-selection-menu button {min-height:32px;padding:4px 10px;border:0;border-radius:5px;background:transparent;color:inherit;font:inherit;white-space:nowrap;cursor:pointer}
+#agcf-selection-menu button:hover,#agcf-selection-menu button:focus-visible {background:var(--ag-hover)}
+#agcf-selection-menu button:focus-visible {outline:2px solid #5174bd;outline-offset:-2px}
+
+/* The PDF annotation prompt uses the same comfortable layout as workbench comments. */
+.agcf-comment-dialog {width:min(720px,calc(100vw - 32px));max-height:min(82dvh,760px);box-sizing:border-box;padding:20px;border:1px solid var(--ag-line);border-radius:12px;background:var(--ag-bg);color:var(--ag-fg);font:14px/1.55 system-ui;box-shadow:0 14px 36px #0004;overflow:auto}
+.agcf-comment-dialog::backdrop {background:#0006}
+.agcf-comment-dialog strong {display:block;font-size:16px}
+.agcf-comment-dialog blockquote {margin:14px 0;padding:10px 12px;max-height:150px;overflow:auto;background:var(--ag-hover);border-left:3px solid var(--ag-line);white-space:pre-wrap;overflow-wrap:anywhere}
+.agcf-comment-dialog textarea {display:block;width:100%;min-height:170px;box-sizing:border-box;padding:12px;resize:vertical;font:inherit;border:1px solid var(--ag-line);border-radius:8px;background:var(--ag-bg);color:inherit}
+.agcf-comment-dialog textarea:focus-visible {outline:2px solid #5174bd;outline-offset:1px}
+.agcf-comment-dialog footer {display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.agcf-comment-dialog footer button {min-height:34px;padding:6px 14px;border:1px solid var(--ag-line);border-radius:6px;background:var(--ag-bg);color:inherit;font:inherit;cursor:pointer}
+.agcf-comment-dialog footer button:last-child {background:var(--ag-selected);font-weight:600}

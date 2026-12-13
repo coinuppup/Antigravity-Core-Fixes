@@ -107,7 +107,21 @@
     if(payload.selectedText)await window.pdfAiChat.attachFromSelection({kind:'selection',page:1,text:payload.selectedText});
     else await window.pdfAiChat.open();
   }
+  window.__agcfAskCurrentFile=askCurrentFile;
   const fileActions=new Map();
+  let selectionUpdate=0;
+  document.addEventListener('selectionchange',()=>{
+    if(selectionUpdate)return;
+    selectionUpdate=requestAnimationFrame(()=>{
+      selectionUpdate=0;
+      const pane=document.querySelector('.wf-pane.active-pane');
+      const actions=pane&&fileActions.get(pane.id);
+      if(!actions||actions.hidden)return;
+      const selected=Boolean(window.__agcfCurrentDocument?.()?.selectedText);
+      actions.children[0].textContent=selected?'问选区':'问当前文件';
+      actions.children[1].textContent=selected?'将选区加入主对话草稿':'加入主对话草稿';
+    });
+  });
   function installFileActions(pane,tab){
     if(!pane||!tab)return;
     let actions=fileActions.get(pane.id);

@@ -5,7 +5,7 @@ import { basename, extname, isAbsolute, join, normalize, parse } from 'node:path
 import { fileURLToPath } from 'node:url';
 import navigation from '../../runtime/navigation.cjs';
 import { inspectFile,localFilePath } from './preview-files.mjs';
-import { gitRead } from './git-reader.mjs';
+import { gitRead, gitWrite } from './git-reader.mjs';
 
 const maxBytes = 25 * 1024 * 1024;
 const previewTypes = new Set(['.docx', '.pptx', '.xlsx', '.xls', '.csv', '.tsv', '.pdf', '.xlsm', '.ods']);
@@ -76,6 +76,7 @@ const operations = {
   inspectFile,
   resolveLinkPath:async value=>{const path=await realpath(localFilePath(value));const info=await stat(path);if(!info.isFile())throw Error("目标不是普通文件");return {path,kind:"file"};},
   gitRead,
+  gitWrite,
   chooseNavigationFolder: () => {
     if(!folderPicker)folderPicker=chooseNavigationFolder().finally(()=>{folderPicker=null;});
     return folderPicker;

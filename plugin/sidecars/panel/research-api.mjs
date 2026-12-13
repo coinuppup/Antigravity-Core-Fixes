@@ -3,6 +3,7 @@ import {nativeWindowOperation} from './reader-window.mjs';
 import {sendAgentContext,sendHostAction} from './agent-context.mjs';
 import {locateCompiledPdf} from './source-pdf.mjs';
 import {readConnections} from './connection-settings.mjs';
+import {readReaderSettings,saveReaderSettings} from './reader-settings.mjs';
 import { readTextDocument } from "./text-documents.mjs";
 import { extractCleanPdfPages } from "./research/pdf/mineru_client.mjs";
 import {
@@ -197,6 +198,7 @@ export async function researchRpc(input = {}) {
     throw Error("未知研究工具请求。");
   if(route.startsWith('/api/window/'))return {json:nativeWindowOperation(route.slice('/api/window/'.length),data,conversationId)};
   if(route==='/api/wf/global-roots')return {json:await globalFolders(data)};
+  if(route==='/api/wf/defaults')return {json:method==='POST'?await saveReaderSettings(data):await readReaderSettings()};
   if(route==='/api/host/action'){if(method!=='POST')throw Error('宿主操作需要 POST 请求。');return {json:await sendHostAction(data,conversationId)};}
   if(route==='/api/agent/context')return {json:await sendAgentContext(data,conversationId)};
   if (route === "/api/review/activity") {

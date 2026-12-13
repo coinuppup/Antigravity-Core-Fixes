@@ -41,7 +41,7 @@ function rendererBridge(name, origin) {
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(Error('文件请求超时'));
-      }, method==='chooseNavigationFolder'?120000:20000);
+      }, method==='chooseNavigationFolder'?120000:method==='gitWrite'?40000:20000);
       pending.set(id, { resolve, reject, timer });
       send(JSON.stringify({ id, method, args }));
     });
@@ -55,6 +55,7 @@ function rendererBridge(name, origin) {
     inspectFile: path => call('inspectFile', path),
     resolveLinkPath: path => call('resolveLinkPath', path),
     gitRead: request => call('gitRead', request),
+    gitWrite: request => call('gitWrite', request),
     listNavigationRoots: () => call('listNavigationRoots'),
     chooseNavigationFolder: () => call('chooseNavigationFolder'),
     readDirEntries: path => call('readDirEntries', path),

@@ -6,6 +6,7 @@
   const splitterEl = document.getElementById('ai-chat-splitter');
   const paneEl = document.getElementById('ai-chat-pane');
   if (!paneEl || !toggleBtn) return;
+  const inPdfReader = typeof window.__agcfPdfPaneChanged === 'function';
 
   const esc = (s) =>
     String(s ?? '')
@@ -366,7 +367,7 @@
       msgCountEl.style.display = count > 0 ? 'inline-flex' : 'none';
     }
     toggleBtn.classList.toggle('active', aiState.open);
-    toggleBtn.setAttribute('aria-pressed', aiState.open ? 'true' : 'false');
+    toggleBtn.setAttribute(inPdfReader ? 'aria-expanded' : 'aria-pressed', String(aiState.open));
   }
 
   function applyPaneWidth(w) {
@@ -486,8 +487,10 @@
 
   async function setPaneOpen(open) {
     aiState.open = Boolean(open);
+    updateToggleCount();
     if (splitterEl) splitterEl.style.display = aiState.open ? 'block' : 'none';
     paneEl.style.display = aiState.open ? 'flex' : 'none';
+    window.__agcfPdfPaneChanged?.(aiState.open);
     if (aiState.open) {
       if (window.innerWidth < 760) {
         const sb = document.getElementById('pdf-sidebar');
@@ -496,6 +499,7 @@
         }
       }
       await ensureConfigLoaded();
+      if (!aiState.open) return;
       const cur = getActivePdfPath();
       if (cur && cur !== aiState.pdfPath) {
         await loadHistoryForPdf(cur);
@@ -1108,6 +1112,7 @@
         </div>
         <div class="ai-hdr-actions">
           <button type="button" class="ai-btn" data-ai-import-zotero="1" title="复用 Zotero 当前翻译配置">复用 Zotero</button>
+          ${inPdfReader ? `<button type="button" class="ai-icon-btn" data-ai-act="close-pane" aria-label="收起问答">${ICON_CLOSE}</button>` : ''}
         </div>
       </div>
       <div class="ai-settings-view">
@@ -1307,9 +1312,21 @@
         : '调用 MinerU v4 VLM 高精度解析公式与表格；未解析时自动使用 PyMuPDF 干净文本');
 
     const curPageRange = sess?.pageRange || '';
+    const cropPressed = paneEl.querySelector('[data-ai-act="crop-page"]')?.getAttribute('aria-pressed') === 'true';
     const scopeLabel = curPageRange
       ? `自定义 P.${curPageRange}`
       : (aiState.oversizedDefault ? `超大文件自动切窗` : `全文${totalPages ? ` (${totalPages} 页)` : ''}`);
+
+    const rangeControls = `
+          <input type="text" class="ai-range-input" data-ai-el="page-range" value="${esc(curPageRange)}" placeholder="页码 1-15" title="留空自动；大文件可填区间如 25-45" />
+          ${aiState.oversizedDefault ? `<button type="button" class="ai-btn" data-ai-act="near-pages" title="以当前页为中心截取前后页">当前页±8</button>` : ''}
+    `;
+    const documentTools = `
+          <button type="button" class="ai-btn ai-mineru-btn${mineruReady ? ' is-ready' : ''}${mineruBusy ? ' is-busy' : ''}" data-ai-act="mineru-parse" title="${esc(mineruBtnTitle)}"${mineruBusy ? ' disabled' : ''}>${esc(mineruBtnLabel)}</button>
+          <button type="button" class="ai-btn" data-ai-quick="summary" title="按学术模板总结当前论文"${isBusy ? ' disabled' : ''}>总结全文</button>
+          <button type="button" class="ai-icon-btn" data-ai-act="export-md" title="导出对话为 Markdown">${ICON_DOWNLOAD}</button>
+          <button type="button" class="ai-icon-btn" data-ai-act="clear-session" title="清空当前对话消息">${ICON_CLEAR}</button>
+    `;
 
     const prevInputEl = paneEl.querySelector('[data-ai-el="input"]');
     const prevDraftInput = prevInputEl ? prevInputEl.value : '';
@@ -1363,22 +1380,19 @@
         </div>
         <div class="ai-hdr-actions">
           <button type="button" class="ai-icon-btn" data-ai-act="open-settings" title="模型与工具设置">${ICON_GEAR}</button>
-          <button type="button" class="ai-icon-btn" data-ai-act="close-pane" title="收起 AI 分栏">${ICON_CLOSE}</button>
+          <button type="button" class="ai-icon-btn" data-ai-act="close-pane" title="收起问答" aria-label="收起问答">${ICON_CLOSE}</button>
         </div>
       </div>
 
       <div class="ai-scope-bar">
         <div class="ai-scope-left">
-          <span class="ai-scope-badge" title="对话历史绑定当前文件">${esc(window.appState?.isGeneric?'当前文件':scopeLabel)}</span>
-          <input type="text" class="ai-range-input" data-ai-el="page-range" value="${esc(curPageRange)}" placeholder="页码 1-15" title="留空自动；大文件可填区间如 25-45" />
-          ${aiState.oversizedDefault ? `<button type="button" class="ai-btn" data-ai-act="near-pages" title="以当前页为中心截取前后页">当前页±8</button>` : ''}
+          <span class="ai-scope-badge" title="当前阅读范围">${esc(window.appState?.isGeneric?'当前文件':scopeLabel)}</span>
+          ${inPdfReader ? '' : rangeControls}
         </div>
-        <div class="ai-scope-actions">
-          <button type="button" class="ai-btn ai-mineru-btn${mineruReady ? ' is-ready' : ''}${mineruBusy ? ' is-busy' : ''}" data-ai-act="mineru-parse" title="${esc(mineruBtnTitle)}"${mineruBusy ? ' disabled' : ''}>${esc(mineruBtnLabel)}</button>
-          <button type="button" class="ai-btn" data-ai-quick="summary" title="按学术模板总结当前论文"${isBusy ? ' disabled' : ''}>总结全文</button>
-          <button type="button" class="ai-icon-btn" data-ai-act="export-md" title="导出对话为 Markdown">${ICON_DOWNLOAD}</button>
-          <button type="button" class="ai-icon-btn" data-ai-act="clear-session" title="清空当前对话消息">${ICON_CLEAR}</button>
-        </div>
+        ${inPdfReader ? `<details class="ai-reader-tools"${paneEl.querySelector('.ai-reader-tools')?.open ? ' open' : ''}>
+          <summary>问答工具</summary>
+          <div>${rangeControls}${documentTools}</div>
+        </details>` : `<div class="ai-scope-actions">${documentTools}</div>`}
       </div>
 
       ${inlineBarHtml}
@@ -1405,6 +1419,7 @@
         <div class="ai-draft-atts" data-ai-el="draft-atts"></div>
         <textarea class="ai-composer-input" data-ai-el="input" placeholder="${window.appState?.isGeneric?'围绕当前文件提问…（Enter 发送，Shift+Enter 换行）':'围绕当前 PDF 提问…（Enter 发送，Shift+Enter 换行；支持先划词/截图再点「问 AI」）'}"></textarea>
         <div class="ai-composer-bar">
+          ${inPdfReader ? `<button type="button" class="ai-icon-btn" data-ai-act="crop-page" aria-pressed="${cropPressed}" aria-label="框选图表" title="框选图表"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 7V2h5m6 0h5v5m0 6v5h-5m-6 0H2v-5m3 1 3-3 2 2 2-3 3 4H5z"/></svg></button>` : ''}
           <select class="ai-model-select" data-ai-el="model-select" title="快速切换模型配置">
             ${profiles.map((p) => `<option value="${esc(p.id)}"${p.id === activeProfileId ? ' selected' : ''}>${esc(p.label || p.model)}</option>`).join('')}
           </select>
@@ -2024,6 +2039,8 @@
       const sess = getActiveSession();
       if (act === 'close-pane') {
         void setPaneOpen(false);
+      } else if (act === 'crop-page') {
+        window.__agcfPdfCrop?.();
       } else if (act === 'open-settings') {
         aiState.view = 'settings';
         aiState.testResult = null;
@@ -2364,7 +2381,7 @@
   });
 
   toggleBtn.addEventListener('click', () => {
-    void setPaneOpen(!aiState.open);
+    if (!window.__agcfPdfAskSelection?.()) void setPaneOpen(!aiState.open);
   });
 
   // Resizable splitter drag
@@ -2456,7 +2473,9 @@
         aiState.view = 'chat';
         renderPane();
       }
-      aiState.draftAttachments.push({
+      const duplicate = item.kind !== 'image' && aiState.draftAttachments.some(attachment =>
+        attachment.kind === 'selection' && attachment.page === item.page && attachment.text === item.text);
+      if (!duplicate) aiState.draftAttachments.push({
         kind: item.kind === 'image' ? 'image' : 'selection',
         page: Number(item.page || 1) || 1,
         text: item.text || '',

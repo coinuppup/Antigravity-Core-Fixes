@@ -124,7 +124,9 @@
   };
   window.__agcfSendToAgent = sendToAgent;
   window.__agcfAddAgentContext=sendToAgent;
-  window.__agcfDeliveryNotice=(message,payload={},failed=false)=>{
+  let noticeTimer;
+  window.__agcfDeliveryNotice=(message,payload={},failed=false,{transient=false}={})=>{
+    clearTimeout(noticeTimer);
     if(!document.body?.append)return;
     let panel=document.getElementById('agcf-delivery-notice');
     if(!panel){
@@ -134,20 +136,24 @@
       retry.type=copy.type=focus.type=close.type='button';retry.textContent='重试';copy.textContent='复制引用';focus.textContent='查看主对话草稿';close.textContent='关闭';
       close.onclick=()=>panel.remove();buttons.append(retry,copy,focus,close);panel.append(heading,detail,buttons);document.body.append(panel);
     }
+    panel.toggleAttribute('data-transient',transient);
+    if(transient)noticeTimer=setTimeout(()=>{if(!panel.matches(':focus-within'))panel.remove();},6500);
     const [heading,detail,buttons]=panel.children;
     const preview=[payload.path||payload.filePath||'',payload.page?'第 '+payload.page+' 页':'',payload.selectedText||payload.text||''].filter(Boolean).join('\n');
     heading.textContent=failed&&preview?'未加入主对话草稿':message;
     detail.textContent=preview?(failed?`${message} 引用内容仍在这里，可重试或复制。`:'请在主 Agent 输入框检查内容，再决定是否发送。'):'';
     buttons.children[0].hidden=!failed||!preview;
     buttons.children[0].onclick=async()=>{buttons.children[0].disabled=true;try{await sendToAgent(payload);window.__agcfDeliveryNotice('已加入主对话草稿，尚未发送',payload);}catch(error){window.__agcfDeliveryNotice(error.message,payload,true);}finally{buttons.children[0].disabled=false;}};
-    buttons.children[1].hidden=!preview;
+    buttons.children[1].hidden=transient||!preview;
     buttons.children[1].onclick=async()=>{try{await navigator.clipboard.writeText(preview);detail.textContent='引用已复制，可粘贴到主 Agent 输入框。';}catch{detail.textContent='复制失败，请使用重试或手动引用当前文件。';}};
     buttons.children[2].hidden=failed||!preview;
+    buttons.children[2].textContent=transient?'查看草稿':'查看主对话草稿';
     buttons.children[2].onclick=async()=>{try{await sendToAgent({hostAction:'focus'});}catch(error){detail.textContent=error.message;}};
   };
   const hostAction=(hostAction,data={})=>sendToAgent({...data,hostAction});
   window.__agcfHostAction=hostAction;
   const cleanup=()=>{
+    clearTimeout(noticeTimer);
     active=false;removeEventListener('message',onAgentMessage);removeEventListener('pagehide',cleanup);
     for(const pending of agentReplies.values()){clearTimeout(pending.timer);pending.reject(Error('Agent 连接已卸载，请重试。'));}
     agentReplies.clear();agentPending.clear();agentRetryIds.clear();

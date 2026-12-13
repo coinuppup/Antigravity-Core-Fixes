@@ -120,6 +120,7 @@
       const words=document.createElement('button');words.type='button';words.textContent='字数';words.title='统计当前文本或 TeX 源稿的字数';words.onclick=()=>wordCount().catch(error=>window.__agcfDeliveryNotice?.(error.message,{},true));
       actions.append(ask,cite,sync,words);pane.querySelector('.wf-subbar-controls')?.after(actions);fileActions.set(pane.id,actions);
     }
+    actions.hidden=/\.pdf$/i.test(tab.path||'');
     actions.children[2].hidden=!/\.tex$/i.test(tab.path||'');
     actions.children[3].hidden=!/\.(tex|md|txt)$/i.test(tab.path||'');
   }

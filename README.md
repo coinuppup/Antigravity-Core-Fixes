@@ -148,7 +148,7 @@ Git 不会自动提交；只有已提交的受跟踪文件才有可回溯历史�
 
 ### Mac / Windows 代理启动（2026-12-04）
 
-桌面 `启动Antigravity增强.command` 是指向仓库 `Mac 启动增强.command` 的软链接。Mac 脚本先执行 `python3 scripts/manage_panel.py remount` 更新用户级插件，再执行 `restart --client-proxy --auto-clash`；遇到未保存内容的退出提示会停止，不强制关闭。Windows 的 `Windows 启动增强.bat` 同样先更新安装副本再重启。日常只使用桌面软链接启动 Mac 增强版；单独的节点筛选脚本不参与启动。首次进入 Core Fixes 默认打开工作台，设置从工作台菜单进入。
+桌面 `启动Antigravity增强.command` 是指向仓库 `Mac 启动增强.command` 的软链接。双击 Mac 启动脚本会先更新用户级插件，再按 `restart --client-proxy --auto-clash` 正常重启。已有退出提示时，先处理正在编辑的内容。命令行给该脚本加 `--remount-only` 可只更新和挂载插件。Windows 的 `Windows 启动增强.bat` 同样先更新安装副本再重启。日常只使用桌面软链接启动 Mac 增强版；单独的节点筛选脚本不参与启动。首次进入 Core Fixes 默认打开工作台，设置从工作台菜单进入。
 
 日常只开启并连接一个代理客户端即可：
 

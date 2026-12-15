@@ -24,6 +24,10 @@
   entry.pending=task;remember(key,entry);lane=task;return task;
  };
  const normalize=value=>value.replace(/\r\n/g,'\n').replace(/\u00a0/g,' ');
+ const renderedText=value=>normalize(value).replace(/[ \t]*\n(?:[ \t]*\n)*/g,'\n').replace(/^\n|\n$/g,'');
+ const matchesAttempt=(value,attempt)=>attempt.native
+  ?renderedText(value)===renderedText(attempt.expected)
+  :normalize(value)===normalize(attempt.expected);
  const composer={
   state(){return {conversationId:getConversation(),ready:active&&!!find(),focused:document.hasFocus()};},
   insert({conversationId,text,requestId}){
@@ -40,7 +44,7 @@
     const before=read();
     if(entry.attempt){
      if(entry.attempt.element!==element)throw Error('输入框已更换，先前引用结果需要人工确认。');
-     if(normalize(before)===normalize(entry.attempt.expected))return {ok:true,mode:'inserted'};
+     if(matchesAttempt(before,entry.attempt))return {ok:true,mode:'inserted'};
      if(before!==entry.attempt.before)throw Error('输入框已变化，先前引用结果需要人工确认。');
     }
     check(conversationId,element);
@@ -59,17 +63,22 @@
      element.focus();
      const range=document.createRange();range.selectNodeContents(element);range.collapse(false);
      const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
-     const inserted=document.execCommand('insertText',false,(before?'\n\n':'')+text);
-     expected=read();
-     if(!inserted||normalize(expected)===normalize(before)||!normalize(expected).includes(normalize(text)))
-      throw Error('主 Agent 输入框未接收引用；请重试或复制引用。');
-     entry.attempt={element,before,expected};
+     const appended=(before?'\n\n':'')+text;
+     expected=before+appended;
+     entry.attempt={element,before,expected,native:true};
+     document.execCommand('insertText',false,appended);
     }else{
      throw Error('当前编辑器不支持安全追加引用；请复制引用后粘贴到主 Agent 输入框。');
     }
-    await waitFrame();check(conversationId,element);
-    if(normalize(read())!==normalize(expected))throw Error('引用未通过输入框确认，请重试。');
-    element.focus();return {ok:true,mode:'inserted'};
+    // Native input can be reflected after the host reconciles its editable nodes.
+    const frames=entry.attempt.native?6:1;
+    for(let i=0;i<frames;i++){
+     await waitFrame();check(conversationId,element);
+     if(matchesAttempt(read(),entry.attempt)){
+      element.focus();return {ok:true,mode:'inserted'};
+     }
+    }
+    throw Error('主 Agent 输入框尚未确认收到引用。请检查草稿后再重试。');
    });
   },
  };
@@ -128,12 +137,97 @@
    element.focus();return {ok:true,mode:'referenced'};
   });
  };
- const onMessage=async event=>{
-  if(!active||event.data?.type!=='agcf-agent-context-request'||typeof event.data.requestId!=='string'||!event.data.requestId)return;
-  const frame=[...document.querySelectorAll('iframe')].find(frame=>{
+ function pluginFrameForMessage(event){
+  return [...document.querySelectorAll('iframe')].find(frame=>{
    if(frame.contentWindow!==event.source)return false;
-   try{const url=new URL(frame.src);if(url.protocol!=='plugin:'||!url.hostname.startsWith('antigravity-core-fixes-panel--'))return false;return event.origin===(url.origin==='null'?'plugin://'+url.host:url.origin)||url.origin==='null'&&event.origin==='null';}catch{return false;}
+   try{
+    const url=new URL(frame.src);
+    if(url.protocol!=='plugin:'||!url.hostname.startsWith('antigravity-core-fixes-panel--'))return false;
+    return event.origin===(url.origin==='null'?'plugin://'+url.host:url.origin)||url.origin==='null'&&event.origin==='null';
+   }catch{return false;}
   });
+ }
+
+ const referenceMime='application/x-agcf-navigation-reference';
+ let navigationDrag;
+ const clearNavigationDrag=()=>{navigationDrag=null;};
+ function receiveDrag(event,frame){
+  const data=event.data;
+  if(data.type==='agcf-navigation-drag-end'){
+   if(navigationDrag?.source===event.source&&navigationDrag.id===data.id)clearNavigationDrag();
+   return;
+  }
+  const {reference,text,uri,id,conversationId}=data;
+  const current=getConversation();
+  if(!current||conversationId&&conversationId!==current||!/^[-a-f0-9]{36}$/i.test(id||''))return;
+  const path=reference?.path;
+  if(typeof path!=='string'||path.length>4096||!/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path)||path.includes('\0'))return;
+  if(typeof text!=='string'||text.length>8192||typeof uri!=='string'||!uri.startsWith('file:')||uri.length>8192)return;
+  const label=typeof reference.label==='string'?reference.label.slice(0,2048):'';
+  const line=Number.isSafeInteger(reference.line)&&reference.line>0?reference.line:0;
+  const page=Number.isSafeInteger(reference.page)&&reference.page>0?reference.page:0;
+  navigationDrag={source:event.source,frame,id,path,label,line,page,text,uri,conversationId:current,expires:Date.now()+60000};
+ }
+ function activeNavigationDrag(event){
+  const drag=navigationDrag;
+  if(!event.isTrusted||!drag)return null;
+  if(!drag.frame.isConnected||drag.frame.contentWindow!==drag.source||Date.now()>drag.expires||getConversation()!==drag.conversationId){
+   clearNavigationDrag();
+   return null;
+  }
+  return drag;
+ }
+ function dropEditor(event){
+  const editor=find();
+  const target=editor?.closest('[data-testid="agent-input-box"],[id="antigravity.agentSidePanelInputBox"]')||editor;
+  return target&&event.composedPath().includes(target)?editor:null;
+ }
+ function onReferenceDragOver(event){
+  const drag=activeNavigationDrag(event);
+  if(!drag||!dropEditor(event)||!event.dataTransfer)return;
+  const types=Array.from(event.dataTransfer.types);
+  if(types.length&&!types.some(type=>[referenceMime,'text/plain','text/uri-list'].includes(type)))return;
+  drag.hoveredAt=Date.now();
+  event.preventDefault();
+  event.dataTransfer.dropEffect='copy';
+ }
+ async function onReferenceDrop(event){
+  const drag=activeNavigationDrag(event);
+  if(!drag)return;
+  clearNavigationDrag();
+  const transfer=event.dataTransfer;
+  if(!dropEditor(event)||!transfer)return;
+  // Chromium can remove custom data when moving from a plugin frame to its host.
+  const id=transfer.getData(referenceMime);
+  const text=transfer.getData('text/plain').trim();
+  const uri=transfer.getData('text/uri-list').trim();
+  if(id&&id!==drag.id)return;
+  if(!id&&(text||uri)&&text!==drag.text.trim()&&uri!==drag.uri)return;
+  if(!id&&!text&&!uri&&(transfer.files.length||!drag.hoveredAt||Date.now()-drag.hoveredAt>1200))return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const {path,label,line,page,conversationId}=drag;
+  try{
+   const payload={path,conversationId,requestId:drag.id};
+   const result=label||line||page
+     ? await window.antigravityFS.sendToAgent({...payload,selectedText:label,startLine:line,page})
+     : await composer.hostAction({...payload,hostAction:'reference'});
+   if(!result.ok)throw Error(result.error||'文件未加入主对话草稿。');
+  }catch(error){window.__antigravityToolkitCore?.showToast?.(error.message);}
+ }
+ addEventListener('dragover',onReferenceDragOver,true);
+ addEventListener('drop',onReferenceDrop,true);
+ addEventListener('pointerdown',clearNavigationDrag,true);
+ const onMessage=async event=>{
+  if(!active)return;
+  const kind=event.data?.type;
+  if(kind==='agcf-navigation-drag-start'||kind==='agcf-navigation-drag-end'){
+   const frame=pluginFrameForMessage(event);
+   if(frame)receiveDrag(event,frame);
+   return;
+  }
+  if(kind!=='agcf-agent-context-request'||typeof event.data.requestId!=='string'||!event.data.requestId)return;
+  const frame=pluginFrameForMessage(event);
   if(!frame)return;
   const payload=event.data.payload||{},action=payload.hostAction,conversationId=getConversation();
   let result;
@@ -143,6 +237,6 @@
   if(active&&frame.contentWindow===event.source)event.source.postMessage({type:'agcf-agent-context-result',requestId:event.data.requestId,...result},event.origin==='null'?'*':event.origin);
  };
  addEventListener('message',onMessage);
- const cleanup=()=>{active=false;removeEventListener('message',onMessage);removeEventListener('pagehide',cleanup);for(const done of [...waiters])done();if(window.__agcfAgentComposer===composer)delete window.__agcfAgentComposer;if(window.__agcfAgentComposerCleanup===cleanup)delete window.__agcfAgentComposerCleanup;};
+ const cleanup=()=>{active=false;clearNavigationDrag();removeEventListener('dragover',onReferenceDragOver,true);removeEventListener('drop',onReferenceDrop,true);removeEventListener('pointerdown',clearNavigationDrag,true);removeEventListener('message',onMessage);removeEventListener('pagehide',cleanup);for(const done of [...waiters])done();if(window.__agcfAgentComposer===composer)delete window.__agcfAgentComposer;if(window.__agcfAgentComposerCleanup===cleanup)delete window.__agcfAgentComposerCleanup;};
  addEventListener('pagehide',cleanup);window.__agcfAgentComposerCleanup=cleanup;
 })();

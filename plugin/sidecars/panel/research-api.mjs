@@ -353,7 +353,7 @@ export async function researchRpc(input = {}) {
       "sessions",
       scope + ".json",
     );
-    const out = await workbenchApi(route, method, data, { sessionFile });
+    const out = await workbenchApi(route, method, data, { sessionFile, conversationId });
     if (
       route === "/api/wf/chat-links" &&
       conversationId &&

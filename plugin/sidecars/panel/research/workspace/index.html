@@ -6,10 +6,10 @@
   <title>Core Fixes 工作台</title>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/wf-fonts.css?v=20261203_5">
-  <link rel="stylesheet" href="/wf-styles.css?v=20261208_1">
+  <link rel="stylesheet" href="/wf-styles.css?v=20261215_1">
 </head>
 <body>
-  <div id="workbench" class="wf-workbench tree-right">
+  <div id="workbench" class="wf-workbench tree-left">
     <section id="preview-pane" class="wf-preview-pane" aria-label="Document Preview & Editor">
       <div id="wf-split-container" class="wf-split-container split-none">
         <div id="wf-pane-a" class="wf-pane active-pane" data-pane="a">
@@ -41,7 +41,7 @@
 
           <div id="wf-subbar-a" class="wf-subbar">
             <div id="subbar-breadcrumb-a" class="wf-breadcrumb" aria-label="文件路径"></div>
-            <span id="subbar-info-a" class="wf-subbar-info">从右侧文件树选择文件</span>
+            <span id="subbar-info-a" class="wf-subbar-info">从文件树选择文件</span>
             <div id="subbar-controls-a" class="wf-subbar-controls"></div>
             <button id="subbar-refresh-a" class="wf-icon-btn wf-subbar-refresh" type="button" title="刷新当前文件（已开启自动检测更新）" aria-label="刷新当前文件" style="display:none;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -53,7 +53,7 @@
               <div class="wf-empty-card">
                 <div class="wf-empty-title">从文件开始</div>
                 <div class="wf-empty-desc">
-                  从右侧文件树选择文件，或点击上方“+”打开本地文件与 Zotero PDF。<br>
+                  从文件树选择文件，或点击上方“+”打开本地文件与 Zotero PDF。<br>
                   需要并排阅读时，使用上方的“分栏”。文件操作和引用位于文件行或标签菜单。
                 </div>
               </div>
@@ -85,7 +85,7 @@
 
           <div id="wf-subbar-b" class="wf-subbar">
             <div id="subbar-breadcrumb-b" class="wf-breadcrumb" aria-label="文件路径"></div>
-            <span id="subbar-info-b" class="wf-subbar-info">Ctrl/Alt 点击链接、拖入标签或从右侧文件树打开</span>
+            <span id="subbar-info-b" class="wf-subbar-info">Ctrl/Alt 点击链接、拖入标签或从文件树打开</span>
             <div id="subbar-controls-b" class="wf-subbar-controls"></div>
             <button id="subbar-refresh-b" class="wf-icon-btn wf-subbar-refresh" type="button" title="刷新当前文件（已开启自动检测更新）" aria-label="刷新当前文件" style="display:none;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -235,11 +235,11 @@
     <div class="wf-qp-footer">Tip: Drag &amp; drop any PDF, Office, image, or text file onto the workbench to open a tab.</div>
   </div>
 
-  <div id="wf-drop-overlay" class="wf-drop-overlay" style="display:none;">
-    <div class="wf-drop-card">Drop file or file:/// link to open in Workspace Files</div>
+  <div id="wf-drop-overlay" class="wf-drop-overlay" hidden>
+    <div class="wf-drop-card">松开以在工作台打开文件</div>
   </div>
 
-  <div id="wf-bc-dropdown" class="wf-bc-dropdown" style="display:none;" role="menu" aria-label="Directory navigator"></div>
+  <div id="wf-bc-dropdown" class="wf-bc-dropdown" style="display:none;" role="region" aria-label="同目录文件"></div>
   <div id="wf-tab-list-popover" class="wf-bc-dropdown wf-tab-list-popover" style="display:none;" role="menu" aria-label="Open tabs"></div>
   <div id="wf-layout-popover" class="wf-layout-popover" style="display:none;" role="dialog" aria-label="分栏布局">
     <div class="wf-layout-hdr">
@@ -374,7 +374,7 @@
   </div>
   <div id="wf-ctx-menu" class="wf-ctx-menu" style="display:none;" role="menu"></div>
   <div id="wf-selection-pill" class="wf-selection-pill" style="display:none;" role="toolbar" aria-label="引用选中文字到对话">
-    <button type="button" id="wf-sel-ask-btn" class="wf-sel-pill-btn" title="在插件内针对选区提问">问选区</button>
+    <button type="button" id="wf-sel-ask-btn" class="wf-sel-pill-btn" title="在插件内针对选区提问">问这段</button>
     <button type="button" id="wf-sel-quote-btn" class="wf-sel-pill-btn primary" title="将选区加入主对话草稿 (Ctrl+L)">加入主对话草稿 <kbd>Ctrl+L</kbd></button>
     <span class="wf-sel-pill-sep"></span>
     <button type="button" id="wf-sel-append-btn" class="wf-sel-pill-btn" title="给引用添加附注，内容会保留在待加入草稿中">附注并暂存</button>
@@ -390,7 +390,7 @@
 
   <script src="/wf-theme.js?v=20261207_2"></script>
   <script src="/wf-file-icons.js?v=20261203_5"></script>
-  <script src="/wf-viewers.js?v=20261207_3"></script>
+  <script src="/wf-viewers.js?v=20261215_1"></script>
   <script src="/wf-app.js?v=20261208_1"></script>
 </body>
 </html>

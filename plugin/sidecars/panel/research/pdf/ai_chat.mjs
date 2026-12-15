@@ -2329,7 +2329,10 @@ export function createAiAgentRunner(options = {}) {
     const promptSegments = [];
     for (const att of savedAttachments || []) {
       if (att.kind === 'selection') {
-        promptSegments.push(`[选区 P.${att.page}]：${att.text}`);
+        const location = att.page ? ' P.' + att.page : att.startLine
+          ? ' 第 ' + att.startLine + (att.endLine > att.startLine ? '–' + att.endLine : '') + ' 行'
+          : '';
+        promptSegments.push(`[选区${location}]：${att.text}`);
       } else if (att.kind === 'quote') {
         const who = att.sourceRole === 'user' ? '前文提问' : '前文回答';
         const quotedBody = String(att.text || '').split(/\r?\n/).map((line) => `> ${line}`).join('\n');
@@ -2414,9 +2417,12 @@ export function createAiAgentRunner(options = {}) {
             note: String(att.note || '').trim(),
           });
         } else if (att?.kind === 'selection' && att.text) {
+          const startLine = Number.isSafeInteger(att.startLine) && att.startLine > 0 ? att.startLine : 0;
+          const endLine = Number.isSafeInteger(att.endLine) && att.endLine >= startLine ? att.endLine : startLine;
+          const location = /\.pdf$/i.test(pdfPath) ? { page: Number(att.page || 1) || 1 } : { startLine, endLine };
           savedAttachments.push({
             kind: 'selection',
-            page: Number(att.page || 1) || 1,
+            ...location,
             text: String(att.text).slice(0, 2000),
           });
         } else if (att?.kind === 'quote' && att.text) {

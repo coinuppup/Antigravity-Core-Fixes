@@ -1,5 +1,7 @@
 import {readTextDocument,writeTextDocument} from '../../text-documents.mjs';
-import { spawn } from 'node:child_process';
+import {localFilePath} from '../../preview-files.mjs';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import crypto from 'node:crypto';
 import {
   closeSync,
@@ -7,6 +9,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  realpathSync,
   readFileSync,
   readSync,
   renameSync,
@@ -24,6 +27,7 @@ import { createSmartResolver, extractPageHint } from './smart-resolver.mjs';
 export { extractPageHint };
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const execFileAsync = promisify(execFile);
 
 const HOME_DIR = os.homedir();
 const BRAIN_ROOT = join(HOME_DIR, '.gemini', 'antigravity', 'brain');
@@ -170,6 +174,13 @@ export function normalizeFsPath(uriOrPath) {
 
 export function parseLocalPathInput(rawInput) {
   if (!rawInput || typeof rawInput !== 'string') return '';
+  // A literal file name can contain the same suffix as a line reference.
+  if (!/^file:/i.test(rawInput)) {
+    try {
+      const literalPath = localFilePath(rawInput);
+      if (existsSync(literalPath)) return literalPath;
+    } catch {}
+  }
   let text = rawInput.trim();
   if (!text) return '';
   const mdMatch = text.match(/\[[^\]]*\]\((file:\/\/\/[^)]+)\)/i);
@@ -206,6 +217,32 @@ function isAllowedTreePath(targetPath, workspaceRoots) {
     return true;
   }
   return false;
+}
+
+// The native open action authorizes this file in its conversation only.
+const nativeTextPaths = new Map();
+export function rememberNativeTextPath(conversationId, path) {
+  if (!conversationId || !path) return;
+  try {
+    const target = realpathSync(path);
+    if (!statSync(target).isFile()) return;
+    const key = JSON.stringify([conversationId, normalizeCompareKey(path)]);
+    nativeTextPaths.delete(key);
+    nativeTextPaths.set(key, target);
+    if (nativeTextPaths.size > 256) nativeTextPaths.delete(nativeTextPaths.keys().next().value);
+  } catch {}
+}
+
+function writableTextPath(path, workspaceRoots, conversationId) {
+  const target = realpathSync(path);
+  const key = JSON.stringify([conversationId, normalizeCompareKey(path)]);
+  if (conversationId && nativeTextPaths.get(key) === target) return target;
+  const roots = [...workspaceRoots, BRAIN_ROOT];
+  const allowed = roots.some(root => {
+    try { return isPathInsideRoot(target, realpathSync(root)); }
+    catch { return false; }
+  });
+  return allowed ? target : null;
 }
 
 function parseWorkspaceListParam(data) {
@@ -869,30 +906,37 @@ export function revealInExplorer(rawPath, { dryRun = false } = {}) {
   return { ok: true, path: targetPath };
 }
 
-export function openWithDefaultApp(rawPath, { dryRun = false } = {}) {
-  const targetPath = parseLocalPathInput(rawPath);
-  if (!targetPath) return { ok: false, status: 400, error: 'path is required' };
-  if (!existsSync(targetPath)) return { ok: false, status: 404, error: `File not found: ${targetPath}` };
-  const st = statSync(targetPath);
-  if (!st.isFile()) return { ok: false, status: 400, error: 'Target must be a file' };
-  const ext = extname(targetPath).toLowerCase();
-  if (BLOCKED_OPEN_EXTS.has(ext)) {
-    return { ok: false, status: 403, error: `Executable or script extension blocked: ${ext}` };
+export async function openWithDefaultApp(rawPath, { dryRun = false } = {}) {
+  let targetPath, resolvedPath;
+  try {
+    targetPath = localFilePath(rawPath);
+    resolvedPath = realpathSync(targetPath);
+    if (!statSync(resolvedPath).isFile()) {
+      return { ok: false, status: 400, error: '请选择普通文件。' };
+    }
+  } catch (error) {
+    const missing = error.code === 'ENOENT';
+    return { ok: false, status: missing ? 404 : 400, error: missing ? '文件已移动或不存在。' : error.message };
+  }
+  if ([targetPath, resolvedPath].some(file => BLOCKED_OPEN_EXTS.has(extname(file).toLowerCase()))) {
+    return { ok: false, status: 403, error: '此类型可能执行代码，请在系统中手动打开。' };
   }
   if (dryRun) return { ok: true, dryRun: true, path: targetPath };
 
-  if (process.platform === 'win32') {
-    spawn(
-      'powershell.exe',
-      ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', 'Start-Process -LiteralPath $args[0]', '--', targetPath],
-      { detached: true, stdio: 'ignore', windowsHide: true }
-    ).unref();
-  } else if (process.platform === 'darwin') {
-    spawn('open', [targetPath], { detached: true, stdio: 'ignore' }).unref();
-  } else {
-    spawn('xdg-open', [targetPath], { detached: true, stdio: 'ignore' }).unref();
+  try {
+    if (process.platform === 'win32') {
+      await execFileAsync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
+        '-Command', "Start-Process -FilePath $env:AGCF_DEFAULT_OPEN_PATH -ErrorAction Stop",
+      ], { env: { ...process.env, AGCF_DEFAULT_OPEN_PATH: targetPath }, windowsHide: true, timeout: 10000 });
+    } else {
+      const command = process.platform === 'darwin' ? '/usr/bin/open' : 'xdg-open';
+      await execFileAsync(command, [targetPath], { timeout: 10000 });
+    }
+    return { ok: true, path: targetPath };
+  } catch {
+    return { ok: false, status: 422, error: '系统未能打开此文件，请检查默认应用关联。' };
   }
-  return { ok: true, path: targetPath };
 }
 
 export function pushToPreviewPlugin(rawPath, target) {
@@ -1361,23 +1405,34 @@ async function handleWfApiRoute(route, method, data = {}, ctx = {}) {
     const wsRoots = parseWorkspaceListParam(data);
     const targetPath = parseLocalPathInput(data?.path || '');
     if (!targetPath) return { status: 400, json: { ok: false, error: 'path is required' } };
+    if (!existsSync(targetPath)) return { status: 404, json: { ok: false, error: 'File not found' } };
     const inTree = isAllowedTreePath(targetPath, wsRoots);
-    if (!inTree && !isExplicitlyRegisteredExternal(targetPath)) {
+    const writablePath = writableTextPath(targetPath, wsRoots, ctx.conversationId);
+    if (!inTree && !writablePath && !isExplicitlyRegisteredExternal(targetPath)) {
       return { status: 403, json: { ok: false, error: 'Access denied: file is outside active workspaces' } };
     }
-    if (!existsSync(targetPath)) return { status: 404, json: { ok: false, error: 'File not found' } };
-    return {status:200,json:await readTextDocument(targetPath)};
+    try {
+      return {status:200,json:{...await readTextDocument(targetPath),writable:Boolean(writablePath)}};
+    } catch (error) {
+      if (error.status !== 413 && error.status !== 415) throw error;
+      const info = statSync(targetPath);
+      return { status: error.status, json: {
+        ok: false, error: error.message, name: basename(targetPath), ext: extname(targetPath),
+        size: info.size, mtimeMs: info.mtimeMs, isOversized: error.status === 413,
+      } };
+    }
   }
 
   if (route === '/api/wf/write-text' && method === 'POST') {
     const wsRoots = parseWorkspaceListParam(data);
     const targetPath = parseLocalPathInput(data?.path || '');
     if (!targetPath) return { status: 400, json: { ok: false, error: 'path is required' } };
-    if (!isAllowedTreePath(targetPath, wsRoots)) {
-      return { status: 403, json: { ok: false, error: 'Write denied: file must reside inside active workspaces or brain root' } };
-    }
     if (!existsSync(targetPath)) return { status: 404, json: { ok: false, error: 'File not found' } };
-    return {status:200,json:await writeTextDocument({...data,path:targetPath})};
+    const writablePath = writableTextPath(targetPath, wsRoots, ctx.conversationId);
+    if (!writablePath) {
+      return { status: 403, json: { ok: false, error: '请在反重力中打开此文件，再点「在 Core Fixes 打开」，或将文件所在目录添加到工作台。' } };
+    }
+    return {status:200,json:await writeTextDocument({...data,path:writablePath})};
   }
 
   if (route === '/api/wf/file') {
@@ -1431,12 +1486,20 @@ async function handleWfApiRoute(route, method, data = {}, ctx = {}) {
   if (route === '/api/wf/open-local' && method === 'POST') {
     const wsRoots = parseWorkspaceListParam(data);
     const rawInput = data?.path || data?.filePath || '';
-    const line = extractLineHint(rawInput);
-    let targetPath = parseLocalPathInput(rawInput);
+    const nativeHandoff = data?.nativeHandoff === true;
+    const line = nativeHandoff
+      ? (Number.isSafeInteger(data.line) && data.line > 0 ? data.line : 0)
+      : extractLineHint(rawInput);
+    let targetPath;
+    try {
+      targetPath = nativeHandoff ? localFilePath(rawInput) : parseLocalPathInput(rawInput);
+    } catch (error) {
+      return { status: 400, json: { ok: false, error: error.message } };
+    }
     let healedFrom = '';
     if (!targetPath) return { status: 400, json: { ok: false, error: 'path is required' } };
     if (!existsSync(targetPath)) {
-      const healed = healMissingPath(targetPath, wsRoots);
+      const healed = nativeHandoff ? null : healMissingPath(targetPath, wsRoots);
       if (healed && existsSync(healed)) {
         healedFrom = targetPath;
         targetPath = healed;
@@ -1617,7 +1680,7 @@ async function handleWfApiRoute(route, method, data = {}, ctx = {}) {
   }
 
   if (route === '/api/wf/open-default' && method === 'POST') {
-    const res = openWithDefaultApp(data?.path || '', { dryRun: data?.dryRun === true });
+    const res = await openWithDefaultApp(data?.path || '', { dryRun: data?.dryRun === true });
     return { status: res.status || (res.ok ? 200 : 400), json: res };
   }
 

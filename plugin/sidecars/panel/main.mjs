@@ -2,7 +2,7 @@ import {configureAgentDelivery,configureHostActionDelivery,sendAgentContext} fro
 import {createNativePdfRepair} from './native-pdf-repair.mjs';
 import {readReaderSettings,readerIntegrationState,acknowledgeChatQuote} from './reader-settings.mjs';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { resourceURL } from './resources.mjs';
@@ -240,11 +240,54 @@ async function detach(session) {
   session.renderer.close();
 }
 
-function validTarget(target, port) {
+const debugPath = join(profile, 'DevToolsActivePort');
+const mainLog = join(homedir(), 'Library', 'Logs', 'Antigravity', 'main.log');
+let hubLogCache;
+
+function parseHubOrigin(text, started) {
+  const entries = text.matchAll(/^\[([\d-]+ [\d:.]+)\] \[info\][ \t]+\[AuthBootstrap\] Loading Hub window URL: (\S+)[ \t]*$/gm);
+  let latest;
+  for (const entry of entries) latest = entry;
+  if (!latest) return undefined;
+  const timestamp = Date.parse(latest[1].replace(' ', 'T'));
+  if (!Number.isFinite(timestamp) || timestamp < started - 3000) return undefined;
+  try {
+    const url = new URL(latest[2]);
+    if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.port && !url.username && !url.password) {
+      return url.origin;
+    }
+  } catch {}
+}
+
+async function currentHubOrigin() {
+  if (process.platform !== 'darwin') return undefined;
+  // Antigravity 2.40 logs the current HTTP hub origin in AuthBootstrap.
+  // Bind it to this debug instance instead of accepting arbitrary local pages.
+  const debug = await stat(debugPath).catch(() => null);
+  if (!debug) return undefined;
+  try {
+    const log = await stat(mainLog);
+    if (hubLogCache?.debug === debug.mtimeMs && hubLogCache?.log === log.mtimeMs) return hubLogCache.origin;
+    const file = await open(mainLog, 'r');
+    try {
+      const bytes = Buffer.alloc(Math.min(log.size, 64 * 1024));
+      const { bytesRead } = await file.read(bytes, 0, bytes.length, log.size - bytes.length);
+      const origin = parseHubOrigin(bytes.toString('utf8',0,bytesRead), debug.mtimeMs);
+      hubLogCache = { debug: debug.mtimeMs, log: log.mtimeMs, origin };
+      return origin;
+    } finally {
+      await file.close();
+    }
+  } catch { return undefined; }
+}
+
+function validTarget(target, port, hubOrigin) {
   try {
     const page = new URL(target.url);
     const ws = new URL(target.webSocketDebuggerUrl);
-    return target.type === 'page' && page.protocol === 'https:' && page.hostname === '127.0.0.1'
+    return target.type === 'page' && page.hostname === '127.0.0.1'
+      && !page.username && !page.password
+      && (page.protocol === 'https:' || (page.protocol === 'http:' && page.origin === hubOrigin))
       && ws.protocol === 'ws:' && ws.hostname === '127.0.0.1' && Number(ws.port) === port
       && /^\/devtools\/page\/[a-z\d-]+$/i.test(ws.pathname) && !ws.username && !ws.password && !ws.search;
   } catch { return false; }
@@ -257,12 +300,15 @@ async function tick() {
     sessions.clear();
     return;
   }
-  const debugFile = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
+  const debugFile = await readFile(debugPath, 'utf8').catch(() => '');
   const port = Number(debugFile.split(/\r?\n/)[0]);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return;
   const response = await fetch(`http://127.0.0.1:${port}/json/list`, { redirect: 'error', signal: AbortSignal.timeout(2000) });
   if (!response.ok) return;
-  const targets = (await response.json()).filter(target => validTarget(target, port));
+  const discovered = await response.json();
+  const hubOrigin = discovered.some(target => target.type === 'page' && target.url?.startsWith('http://127.0.0.1:'))
+    ? await currentHubOrigin() : undefined;
+  const targets = discovered.filter(target => validTarget(target, port, hubOrigin));
   const visible = new Set(targets.map(target => target.webSocketDebuggerUrl));
   for (const [url, session] of sessions) {
     if (session.renderer.closed || !visible.has(url)) {

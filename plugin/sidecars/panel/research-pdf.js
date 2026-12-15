@@ -37,6 +37,67 @@
   });
   const toolbar = document.getElementById('agcf-pdf-tools');
   const actions = document.getElementById('agcf-reader-actions');
+  const filename = viewer.path.split(/[\\/]/).at(-1);
+  const file = document.createElement('button');
+  file.type = 'button';
+  file.id = 'agcf-pdf-sibling-files';
+  file.textContent = filename;
+  file.title = filename + ' · 打开同目录文件';
+  file.setAttribute('aria-label','同目录文件 · '+filename);
+  const openFolder=parent.__agcfOpenFolderNavigator||parent.__agcfTogglePdfFolder;
+  if (typeof openFolder === 'function') {
+    file.onclick = () => openFolder(viewId);
+    document.getElementById('agcf-reader-sidebar').prepend(file);
+  }
+
+  function bookmarkDestination(link) {
+    const raw=link.getAttribute('href');
+    if(!raw)return {};
+    try{
+      const url=new URL(raw,location.href);
+      if(url.origin!==location.origin||url.pathname!==location.pathname||!url.hash)return {};
+      const dest=unescape(url.hash.slice(1));
+      let ref=dest;
+      if(dest.startsWith('[')){
+        try{ref=JSON.parse(dest);}catch{}
+      }
+      const fragment=typeof ref==='string'?'#nameddest='+encodeURIComponent(ref):url.hash;
+      return {ref,fragment};
+    }catch{return {};}
+  }
+  async function bookmarkPage(ref) {
+    if(!ref)return undefined;
+    const explicit=typeof ref==='string'?await app.pdfDocument.getDestination(ref):ref;
+    const pageRef=explicit?.[0];
+    if(Number.isInteger(pageRef))return pageRef+1;
+    if(pageRef)return (await app.pdfDocument.getPageIndex(pageRef))+1;
+  }
+  const outlines=document.getElementById('outlinesView');
+  function bindOutlineLinks(){
+    for(const link of outlines.querySelectorAll('.treeItem > a:not([data-agcf-reference])')){
+      const {ref,fragment}=bookmarkDestination(link);
+      const reference={path:viewer.path,label:link.textContent.trim(),fragment};
+      link.dataset.agcfReference='';
+      void bookmarkPage(ref).then(page=>{reference.page=page;}).catch(()=>{});
+      window.__agcfBindNavigationDrag?.(link,reference);
+    }
+  }
+  const thumbnails=document.getElementById('thumbnailsView');
+  function bindThumbnail(element){
+    if(!element.matches?.('.thumbnail[page-number]')||element.querySelector('.agcf-nav-reference'))return;
+    const page=Number(element.getAttribute('page-number'));
+    const item=element.querySelector('.thumbnailImageContainer');
+    if(item&&page)window.__agcfBindNavigationReference?.(element,item,{path:viewer.path,page,label:'第 '+page+' 页'});
+  }
+  app.eventBus.on('outlineloaded',bindOutlineLinks);
+  bindOutlineLinks();
+  for(const element of thumbnails.children)bindThumbnail(element);
+  const thumbnailObserver=new MutationObserver(records=>{
+    for(const record of records)for(const element of record.addedNodes)bindThumbnail(element);
+  });
+  thumbnailObserver.observe(thumbnails,{childList:true});
+  window.addEventListener('pagehide',()=>thumbnailObserver.disconnect(),{once:true});
+
   const container = app.pdfViewer.container;
   const viewId = new URLSearchParams(location.search).get('viewId') || 'main';
   const resumeKey = JSON.stringify(['agcf-reader-annotations', viewer.path, viewId]);
@@ -74,69 +135,11 @@
     if (viewer.isDirty() && !(await viewer.save())) throw Error('请先保存当前标注，再重试。');
   }
 
-  const more = document.createElement('details');
-  more.id = 'agcf-research-menu';
-  const summary = document.createElement('summary');
-  summary.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M5 10h.01m5 0h.01m5 0h.01" stroke-width="2.8"/></svg>';
-  summary.textContent = '文件';
-  summary.title = 'PDF 文件操作';
-  summary.setAttribute('aria-label', summary.title);
-  const commands = document.createElement('div');
-  commands.id = 'agcf-research-actions';
-  more.append(summary, commands);
-  const annotationMenu = document.createElement('details');
-  annotationMenu.id = 'agcf-annotation-menu';
-  const annotationSummary = document.createElement('summary');
-  annotationSummary.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="4" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="16" cy="10" r="1"/></svg>';
-  annotationSummary.title = '更多标注：下划线、删除线、框选批注';
-  annotationSummary.setAttribute('aria-label', '更多标注');
-  const annotationCommands = document.createElement('div');
-  annotationCommands.id = 'agcf-annotation-actions';
-  annotationMenu.append(annotationSummary, annotationCommands);
-  actions.append(annotationMenu, more);
-  more.hidden = true;
-  annotationCommands.addEventListener('click', event => {
-    if (event.target.closest('button')) annotationMenu.open = false;
-  });
-  annotationMenu.addEventListener('toggle', () => {
-    if (!annotationMenu.open) return;
-    requestAnimationFrame(() => {
-      const anchor = annotationSummary.getBoundingClientRect();
-      const width = annotationCommands.offsetWidth;
-      const height = annotationCommands.offsetHeight;
-      annotationCommands.style.left = Math.max(6, Math.min(anchor.left, innerWidth - width - 6)) + 'px';
-      annotationCommands.style.top = (anchor.bottom + height + 6 <= innerHeight ? anchor.bottom + 4 : Math.max(6, anchor.top - height - 4)) + 'px';
-    });
-  });
-  document.addEventListener('pointerdown', event => {
-    if (annotationMenu.open && !annotationMenu.contains(event.target)) annotationMenu.open = false;
-  });
+  const utilities = document.getElementById('agcf-reader-utilities');
+  const assist = document.getElementById('agcf-reader-assist');
   toolbar.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('#agcf-reader-actions button, #agcf-reader-actions summary')) event.preventDefault();
+    if (event.target.closest('#agcf-reader-actions button')) event.preventDefault();
   });
-  let menuSelection;
-  summary.addEventListener('pointerdown', () => { menuSelection = currentSelection() || null; });
-  summary.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') menuSelection = currentSelection() || null;
-  });
-  document.addEventListener('pointerdown', (event) => {
-    if (!more.contains(event.target)) menuSelection = null;
-    if (more.open && !more.contains(event.target)) more.open = false;
-  });
-  commands.addEventListener('click', (event) => {
-    if (event.target.closest('button')) {
-      more.open = false;
-      menuSelection = null;
-      if (commands.contains(document.activeElement)) summary.focus({ preventScroll: true });
-    }
-  });
-
-  function command(label, run, id) {
-    const node = button(label, run);
-    if (id) node.id = id;
-    commands.append(node);
-    return node;
-  }
 
   const aiPane = document.createElement('aside');
   aiPane.id = 'ai-chat-pane';
@@ -153,6 +156,39 @@
   document.body.append(aiPane, splitter, review);
   const translation = document.getElementById('agcf-pdf-translation');
   const closeTranslation = document.getElementById('agcf-pdf-translation-close');
+  const find = document.createElement('aside');
+  find.id = 'agcf-pdf-find-pane';
+  find.hidden = true;
+  find.setAttribute('aria-label', '文件内查找');
+  const findHeader = document.createElement('header');
+  findHeader.className = 'agcf-panel-header';
+  const findTitle = document.createElement('strong');
+  findTitle.textContent = '查找';
+  const findToggle = document.getElementById('agcf-pdf-find');
+  findToggle.setAttribute('aria-controls',find.id);
+  findToggle.setAttribute('aria-expanded','false');
+  const findClose = button('关闭查找', () => {
+    app.findBar.close();
+    findToggle.focus({ preventScroll: true });
+  }, 'M5 5l10 10m0-10L5 15');
+  findHeader.append(findTitle, findClose);
+  find.append(findHeader, app.findBar.bar);
+  document.body.append(find);
+  function showFind() {
+    showPanel('find');
+    app.findBar.open();
+  }
+  findToggle.onclick = () => app.findBar.opened ? findClose.click() : showFind();
+  const findState = new MutationObserver(() => {
+    if (app.findBar.opened && activePanel !== 'find') {
+      showPanel('find');
+      app.findBar.findField.focus();
+    }
+  });
+  findState.observe(app.findBar.toggleButton,{ attributes:true,attributeFilter:['aria-expanded'] });
+  app.eventBus.on('findbarclose', () => { if(activePanel === 'find') showPanel(''); });
+  window.addEventListener('pagehide',()=>findState.disconnect(),{once:true});
+
   let activePanel = '';
   let lastWidth = container.clientWidth;
   let lastHeight = container.clientHeight;
@@ -172,6 +208,9 @@
     activePanel = panel;
     document.body.dataset.readerPanel = panel;
     review.hidden = panel !== 'review';
+    find.hidden = panel !== 'find';
+    findToggle.setAttribute('aria-expanded',String(panel === 'find'));
+    if (panel !== 'find' && app.findBar.opened) app.findBar.close();
     reviewButton.setAttribute('aria-expanded', String(panel === 'review'));
     if (panel !== 'ai' && window.pdfAiChat?.getState().open) void window.pdfAiChat.close();
     if (panel !== 'translation' && !translation.hidden) closeTranslation.click();
@@ -555,10 +594,11 @@
   aiLabel.textContent = aiButton.textContent;
   aiButton.replaceChildren(aiLabel);
   actions.prepend(reviewButton, write);
-  actions.insertBefore(aiButton, annotationMenu);
+  assist.append(aiButton);
   const saveButton = document.getElementById('agcf-pdf-save');
-  saveButton.textContent = '保存标注';
-  actions.insertBefore(saveButton, annotationMenu);
+  saveButton.setAttribute('aria-label','保存标注');
+  saveButton.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 3h12l2 2v12H3zM6 3v5h8V3M6 17v-5h8v5"/></svg>';
+  actions.append(saveButton);
 
   const selectionMenu = document.createElement('div');
   selectionMenu.id = 'agcf-selection-menu';
@@ -653,38 +693,31 @@
     item.title = label;
     item.setAttribute('aria-label', label);
     if (id === 'agcf-pdf-export') item.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-4-4 4 4 4-4M3 16h14"/></svg>';
-    actions.append(item);
+    utilities.append(item);
   }
-  const exitMode = actions.querySelector('[data-agcf-pdf-mode="0"]');
-  for (const mode of [0, 3, 15]) actions.insertBefore(document.querySelector('[data-agcf-pdf-mode="' + mode + '"]'), annotationMenu);
-  exitMode.textContent = '阅读';
-  for (const [label, type] of [['下划线', 'underline'], ['删除线', 'strikethrough']]) {
-    const item = command(label, async () => {
+  const modeControls = ['退出标注模式','添加文字','手绘'];
+  for (const [index, mode] of [0, 3, 15].entries()) {
+    const control = actions.querySelector('[data-agcf-pdf-mode="' + mode + '"]');
+    control.setAttribute('aria-label',modeControls[index]);
+    control.lastChild.remove();
+  }
+  for (const [label, type, icon] of [
+    ['下划线', 'underline', 'M6 3v6a4 4 0 0 0 8 0V3M4 17h12'],
+    ['删除线', 'strikethrough', 'M14 6c-1-4-9-4-8 0 .3 1 1 2 2 2m4 4c1 0 2 1 2 2 0 3-8 4-9 0M3 10h14'],
+  ]) {
+    actions.append(button(label, async () => {
       const annotation = annotationForSelection(type);
       await savePendingMarks();
       await request('/api/comments/add', { annotation });
       reloadAnnotations();
-    });
-    annotationCommands.append(item);
+    }, icon));
   }
-  const compactHighlight = command('高亮', () => highlighter.click());
-  const compactTranslate = command('翻译选区', () => translate.click());
-  compactHighlight.className = compactTranslate.className = 'agcf-compact-command';
-  new MutationObserver(() => {
-    compactTranslate.hidden = translate.hidden;
-  }).observe(translate, { attributes: true, attributeFilter: ['hidden'] });
-  compactTranslate.hidden = translate.hidden;
-  for (const [id, label] of [['agcf-zoom-out', '缩小'], ['agcf-zoom-in', '放大']]) {
-    command(label, () => document.getElementById(id).click()).className = 'agcf-compact-command';
-  }
-  const refreshPdf = command('刷新 PDF 预览', () => {
+  const refreshPdf = button('刷新 PDF 预览', () => {
     if (viewer.isDirty()) throw Error('请先保存 PDF 标注，再刷新。');
     reloadAnnotations();
-  });
-  refreshPdf.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M16 6V2l-3 3a7 7 0 1 0 3 6"/><path d="M16 2v4h-4"/></svg>';
-  refreshPdf.title = '刷新 PDF 预览';
-  refreshPdf.setAttribute('aria-label', refreshPdf.title);
-  actions.append(refreshPdf);
+  }, 'M16 6V2l-3 3a7 7 0 1 0 3 6M16 2v4h-4');
+  utilities.append(refreshPdf, button('用系统默认应用打开', () => request('/api/wf/open-default', { path: viewer.path }),
+    'M10 3h7v7m0-7-8 8m-2-7H3v13h13v-4'));
   const detachButton=document.createElement('button');detachButton.type='button';detachButton.id='agcf-pdf-detach';
   const detached=new URLSearchParams(parent.location.search).get('detached')==='1';
   detachButton.textContent=detached?'放回原位':'移出 PDF';detachButton.title=detached?'将当前 PDF 放回插件':'在独立插件窗口中阅读当前 PDF';
@@ -704,79 +737,105 @@
   }
 
   let locating = false;
+  let jumpingToSource = false;
   let cropMode = '';
   let stopDrag;
-  const locate = command('TeX', async () => {
-    const info = await request('/api/synctex/info');
-    if (!info.hasCli) throw Error('未找到 SyncTeX 程序，请在设置中配置 TeX 工具路径。');
-    if (!info.available) throw Error('当前 PDF 缺少同名 .synctex.gz；请用 -synctex=1 重新编译 TeX。');
-    locating = !locating;
-    locate.setAttribute('aria-pressed', String(locating));
-    if (locating) say('点击 PDF 正文定位 TeX 源码。');
+  const locate = button('定位源码', async () => {
+    if (locating) {
+      setLocating(false);
+      say('已取消定位。');
+      return;
+    }
+    const selected = currentSelection();
+    const rect = selected && [...selected.range.getClientRects()].find(box => box.width && box.height);
+    if (rect) {
+      await jumpToSource(selected.page, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    } else {
+      setCropMode('');
+      setLocating(true);
+      say('请在 PDF 正文中点一下要定位的位置。');
+    }
   });
   locate.id = 'agcf-pdf-tex-locate';
-  locate.title = 'PDF → TeX：点击后再点正文定位源码';
-  locate.setAttribute('aria-label', '定位 TeX 源码');
-  document.getElementById('agcf-reader-navigation').prepend(locate);
+  locate.title = '从所选文字或点击位置跳到 LaTeX 源码';
+  locate.setAttribute('aria-label', '定位 LaTeX 源码');
+  locate.setAttribute('aria-pressed', 'false');
+  locate.hidden = true;
+  locate.addEventListener('pointerdown', event => event.preventDefault());
+  assist.insertBefore(locate,assist.firstChild);
   void request('/api/synctex/info').then(info => {
-    locate.dataset.available = String(Boolean(info.available && info.hasCli));
-    locate.title = info.available && info.hasCli ? 'PDF → TeX：点击后再点正文定位源码' : 'PDF → TeX：需要 SyncTeX 程序与同名同步文件';
+    locate.hidden = !(info.available && info.hasCli);
   }).catch(() => {});
+
+  function setLocating(value) {
+    locating = value;
+    locate.textContent = value ? '点击正文' : '定位源码';
+    locate.setAttribute('aria-pressed', String(value));
+    document.body.classList.toggle('agcf-source-locating', value);
+  }
+
+  async function jumpToSource(pageNumber, clientX, clientY) {
+    if (jumpingToSource) return;
+    jumpingToSource = true;
+    locate.disabled = true;
+    setLocating(false);
+    say('正在查找对应的 LaTeX 源码…');
+    try {
+      const view = app.pdfViewer.getPageView(pageNumber - 1);
+      const box = view.div.getBoundingClientRect();
+      const [x, y] = view.viewport.convertToPdfPoint(
+        clientX - box.left - view.div.clientLeft,
+        clientY - box.top - view.div.clientTop,
+      );
+      const [left, , , top] = view.pdfPage.view;
+      const source = await request('/api/synctex/inverse', { page: pageNumber, x: x - left, y: top - y });
+      if (!source.ok) throw Error(source.reason);
+      if (parent.__agcfOpenResearchFile) {
+        const opened = await parent.__agcfOpenResearchFile(source.texFile, source.line, undefined, { nativeHandoff: true });
+        if (!opened) throw Error('已找到源码位置，但工作台未能打开该文件。');
+        parent.__agcfWorkbenchNotice?.('已定位到源码第 ' + source.line + ' 行');
+      } else {
+        if (viewer.isDirty() || window.__agcfPdfHasCommentDraft?.()) {
+          throw Error('请先保存 PDF 批注，再从独立阅读器打开源码。');
+        }
+        window.flushReadingStateNow?.();
+        const workbench = new URL('/workbench', parent.location.href);
+        workbench.search = parent.location.search;
+        workbench.searchParams.set('source', source.texFile);
+        workbench.searchParams.set('line', source.line);
+        parent.location.href = workbench.href;
+      }
+      say('已定位到源码第 ' + source.line + ' 行。');
+    } finally {
+      locate.disabled = false;
+      jumpingToSource = false;
+    }
+  }
 
   function setCropMode(mode) {
     stopDrag?.();
     cropMode = mode;
     document.body.classList.toggle('agcf-area-select', !!mode);
     aiPane.querySelector('[data-ai-act="crop-page"]')?.setAttribute('aria-pressed', String(mode === 'ai'));
-    if (mode) say('拖动框选图表区域，按 Esc 取消。');
+    cropReview.setAttribute('aria-pressed',String(mode === 'review'));
+    if (mode) {
+      setLocating(false);
+      say('拖动框选图表区域，按 Esc 取消。');
+    }
   }
-  annotationCommands.append(command('框选区域写批注', () => setCropMode(cropMode === 'review' ? '' : 'review')));
+  const cropReview=button('框选区域写批注', () => setCropMode(cropMode === 'review' ? '' : 'review'),
+    'M7 3H3v4m10-4h4v4m0 6v4h-4m-6 0H3v-4M7 10h6m-3-3v6');
+  cropReview.setAttribute('aria-pressed','false');
+  actions.append(cropReview);
   window.__agcfPdfCrop = () => setCropMode(cropMode === 'ai' ? '' : 'ai');
-  document.addEventListener(
-    "click",
-    async (event) => {
-      if (!locating) return;
-      const page = event.target.closest(".page");
-      if (!page) return;
-      locating = false;
-      locate.setAttribute("aria-pressed", "false");
-      event.preventDefault();
-      try {
-        const number = Number(page.dataset.pageNumber),
-          view = app.pdfViewer.getPageView(number - 1),
-          box = page.getBoundingClientRect();
-        const point = view.viewport.convertToPdfPoint(
-            event.clientX - box.left,
-            event.clientY - box.top,
-          ),
-          bounds = view.pdfPage.view;
-        const out = await request("/api/synctex/inverse", {
-          page: number,
-          x: point[0] - bounds[0],
-          y: bounds[3] - point[1],
-        });
-        if (!out.ok) throw Error(out.reason);
-        await clean();
-        parent.postMessage(
-          { type: "agcf-source-location", path: out.texFile, line: out.line },
-          location.origin,
-        );
-        if (parent.__agcfOpenResearchFile)
-          await parent.__agcfOpenResearchFile(out.texFile, out.line);
-        else if (parent.__agcfWorkbench) {
-          const url = new URL("/workbench", parent.location.href);
-          url.search = parent.location.search;
-          url.searchParams.set("source", out.texFile);
-          url.searchParams.set("line", out.line);
-          parent.location.href = url.href;
-        }
-        say(out.texFile + " · 第 " + out.line + " 行");
-      } catch (error) {
-        say(error.message);
-      }
-    },
-    true,
-  );
+  container.addEventListener('click', event => {
+    if (!locating) return;
+    const page = event.target.closest('.page');
+    if (!page) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void jumpToSource(Number(page.dataset.pageNumber), event.clientX, event.clientY).catch(error => say(error.message));
+  }, true);
   container.addEventListener('pointerdown', (event) => {
     if (!cropMode || event.button !== 0) return;
     const page = event.target.closest('.page');
@@ -848,13 +907,13 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
-      if (more.open) { more.open = false; summary.focus(); }
+      if (activePanel === 'find') findClose.click();
       else if (cropMode) setCropMode('');
-      else if (locating) { locating = false; locate.setAttribute('aria-pressed', 'false'); }
+      else if (locating) { setLocating(false); say('已取消定位。'); }
       else if (activePanel) {
         const opener = activePanel === 'ai' ? aiButton : activePanel === 'translation' ? translate : reviewButton;
         showPanel('');
-        (opener.hidden || !opener.getClientRects().length ? summary : opener).focus({ preventScroll: true });
+        (opener.hidden || !opener.getClientRects().length ? findToggle : opener).focus({ preventScroll: true });
       }
       else return;
       event.preventDefault();

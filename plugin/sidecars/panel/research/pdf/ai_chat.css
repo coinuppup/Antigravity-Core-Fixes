@@ -1158,3 +1158,13 @@
 .ai-model-catalog {display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
 .ai-model-catalog select {flex:1;min-width:120px;max-width:100%;height:32px;box-sizing:border-box;border:1px solid var(--pdf-card-border);border-radius:6px;background:var(--pdf-content-bg);color:var(--text-main);font:inherit;padding:4px 8px}
 .ai-model-catalog button {white-space:nowrap}
+
+.ai-reader-tools {margin-left:auto}
+.ai-reader-tools summary {cursor:pointer; white-space:nowrap; padding:4px 6px}
+.ai-reader-tools[open] {flex-basis:100%; margin:0}
+.ai-reader-tools[open] > div {display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-top:4px}
+
+
+.ai-scope-badge.ai-file-scope {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-reader-tools[open] {flex-basis:100%}
+.ai-att-location {flex:none;color:var(--text-dim);font-size:11px}

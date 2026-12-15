@@ -9,13 +9,13 @@ function decode(bytes) {
     utf16 || bytes.subarray(0, 3).equals(Buffer.from([239, 187, 191]));
   const encoding = utf16 ? "utf16le" : "utf8";
   if (!utf16 && bytes.subarray(0, 4096).includes(0))
-    throw Error("二进制文件不能作为文本编辑。");
+    throw Object.assign(Error("二进制文件不能作为文本编辑。"), { status: 415 });
   const content = bytes.toString(encoding).replace(/^\uFEFF/, "");
   if (!utf16) {
     try {
       new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch {
-      throw Error("文件编码无法无损解码，请用原生编辑器打开。");
+      throw Object.assign(Error("文件编码无法无损解码，请用原生编辑器打开。"), { status: 415 });
     }
   }
   return {
@@ -28,8 +28,9 @@ function decode(bytes) {
 export async function readTextDocument(raw) {
   const path = await realpath(localFilePath(raw));
   const info = await stat(path);
-  if (!info.isFile() || info.size > limit)
-    throw Error("可编辑文本须为不超过 2 MiB 的普通文件。");
+  if (!info.isFile()) throw Error("请选择普通文件。");
+  if (info.size > limit)
+    throw Object.assign(Error("可编辑文本须为不超过 2 MiB 的普通文件。"), { status: 413 });
   const bytes = await readFile(path);
   return {
     ok: true,

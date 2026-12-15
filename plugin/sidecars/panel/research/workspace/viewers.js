@@ -541,6 +541,7 @@
       }
       frame = document.createElement('iframe');
       frame.className = 'wf-pdf-frame active';
+      frame.allowFullscreen = true;
       frame.setAttribute('title', `PDF Reviewer - ${tab.name || tab.path}`);
       frame.addEventListener('load', () => {
         globalThis.WorkspaceFilesTheme?.syncHostThemeToFrame?.(frame);
@@ -617,7 +618,7 @@
     setSubMeta(tab.origPath ? 'Converted PDF' : '');
     ctx.subbarControls.innerHTML = `
       <button type="button" class="wf-btn" data-wf-el="pdf-reveal">Reveal</button>
-      <button type="button" class="wf-btn" data-wf-el="pdf-default">Open External</button>
+      <button type="button" class="wf-btn" data-wf-el="pdf-default">用系统默认应用打开</button>
       <button type="button" class="wf-btn" data-wf-el="pdf-reload">Reload PDF</button>
     `;
     ctx.subbarControls.querySelector('[data-wf-el="pdf-reveal"]')?.addEventListener('click', () => ctx.revealPath(revealTarget));
@@ -647,7 +648,7 @@
     showDocStage(ctx);
     if (typeof ctx.setSubbarMeta === 'function') ctx.setSubbarMeta('Converting via Office…');
     else ctx.subbarInfo.textContent = `${tab.relPath || tab.name} · Converting legacy Office via local COM…`;
-    ctx.subbarControls.innerHTML = `<button type="button" class="wf-btn" data-wf-el="legacy-default">Open External</button>`;
+    ctx.subbarControls.innerHTML = `<button type="button" class="wf-btn" data-wf-el="legacy-default">用系统默认应用打开</button>`;
     ctx.subbarControls.querySelector('[data-wf-el="legacy-default"]')?.addEventListener('click', () => ctx.openDefault(tab.path));
     ctx.docStage.innerHTML = `
       <div class="wf-empty">
@@ -680,7 +681,13 @@
       const {buf,contentType}=await fetchFileBuffer(tab,ctx);if(!ctx.isCurrentTab(tab))return;
       const media=document.createElement(/\.(mp4|webm)$/i.test(tab.path)?'video':'audio');
       const url=URL.createObjectURL(new Blob([buf],{type:contentType}));pRes.mediaUrl=url;
-      media.controls=true;media.preload='metadata';media.src=url;media.style.cssText='max-width:100%;max-height:100%;margin:auto';ctx.docStage.append(media);return;
+      media.controls=true;media.preload='metadata';media.src=url;media.className='wf-media-player';
+      const shell=document.createElement('div');shell.className='wf-md-shell';
+      const center=document.createElement('div');center.className='wf-media-center';center.append(media);
+      shell.append(center);ctx.docStage.append(shell);ctx.subbarControls.innerHTML='';
+      const siblings=await ctx.getSiblingMediaAsync?.(tab.path);
+      if(ctx.isCurrentTab(tab)&&siblings?.length>1)mountMediaOutline(shell,tab,ctx,siblings);
+      return;
     }
     const isSvg = (tab.ext || '').toLowerCase() === '.svg';
 
@@ -754,24 +761,16 @@
     pRes.mediaUrl = url;
 
     ctx.docStage.innerHTML = `
-      <div class="wf-media-stage-wrap">
-        <div class="wf-media-viewport bg-checker" data-wf-el="media-vp">
+      <div class="wf-md-shell"><div class="wf-media-stage-wrap">
+        <div class="wf-media-viewport" data-wf-el="media-vp">
           <div class="wf-media-frame" data-wf-el="media-frame">
             <img class="wf-media-img" data-wf-el="media-img" src="${url}" alt="${escapeHtml(tab.name)}" />
           </div>
         </div>
-        <button type="button" class="wf-media-nav-btn prev" data-wf-el="media-stage-prev" title="上一张 (← / 小键盘4)" aria-label="Previous image" style="display:none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-        </button>
-        <button type="button" class="wf-media-nav-btn next" data-wf-el="media-stage-next" title="下一张 (→ / 小键盘6)" aria-label="Next image" style="display:none;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
-      </div>`;
+      </div></div>`;
 
     const vp = ctx.docStage.querySelector('[data-wf-el="media-vp"]');
     const img = ctx.docStage.querySelector('[data-wf-el="media-img"]');
-    const stagePrevBtn = ctx.docStage.querySelector('[data-wf-el="media-stage-prev"]');
-    const stageNextBtn = ctx.docStage.querySelector('[data-wf-el="media-stage-next"]');
     await new Promise((resolve, reject) => {
       img.onload = resolve;
       img.onerror = () => reject(new Error('Image decoding failed'));
@@ -781,7 +780,7 @@
     const natW = (isSvg && intrinsic?.w) ? intrinsic.w : (img.naturalWidth || 800);
     const natH = (isSvg && intrinsic?.h) ? intrinsic.h : (img.naturalHeight || 600);
     const tabState = getOrCreateTabViewState(tab.path, paneId);
-    const ms = { natW, natH, zoom: 1, mode: 'fit', checker: true };
+    const ms = { natW, natH, zoom: 1, mode: 'fit', checker: false };
     pRes.mediaState = ms;
 
     const computeFitZoom = () => {
@@ -826,17 +825,19 @@
       if (typeof activeCtx.setSubbarMeta === 'function') activeCtx.setSubbarMeta(meta);
       else activeCtx.subbarInfo.textContent = `${tab.relPath || tab.name} · ${meta}`;
       const zoomSpan = activeCtx.subbarControls.querySelector('[data-wf-el="zoom-label"]');
-      if (zoomSpan) zoomSpan.textContent = ms.mode === 'fit' ? `Fit (${pct})` : pct;
+      if (zoomSpan) zoomSpan.textContent = pct;
     };
 
     ctx.subbarControls.innerHTML = `
       <span data-wf-el="media-sib-slot" style="display:none;align-items:center;gap:2px;"></span>
-      <button type="button" class="wf-btn" data-wf-el="zoom-out">-</button>
-      <span data-wf-el="zoom-label" style="font-size:11px;min-width:64px;text-align:center;">Fit</span>
-      <button type="button" class="wf-btn" data-wf-el="zoom-in">+</button>
-      <button type="button" class="wf-btn" data-wf-el="zoom-fit">Fit</button>
-      <button type="button" class="wf-btn" data-wf-el="zoom-1x">1:1</button>
-      <button type="button" class="wf-btn active" data-wf-el="bg-toggle">Grid</button>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="zoom-out" title="缩小" aria-label="缩小">−</button>
+      <button type="button" class="wf-btn" data-wf-el="zoom-fit" title="适应显示区域">适应</button>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="zoom-in" title="放大" aria-label="放大">＋</button>
+      <span class="wf-reader-zoom" data-wf-el="zoom-label"></span>
+      <button type="button" class="wf-btn" data-wf-el="zoom-1x" title="实际大小">1:1</button>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="bg-toggle" title="棋盘格背景" aria-label="棋盘格背景" aria-pressed="false">
+        <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="1"/><path d="M10 3v14M3 10h14"/></svg>
+      </button>
     `;
 
     const initZoom = (tabState.mediaMode === 'manual' && Number(tabState.mediaZoom) > 0) ? Number(tabState.mediaZoom) : computeFitZoom();
@@ -891,12 +892,9 @@
           sibSlot.innerHTML = '';
         }
       }
-      if (stagePrevBtn) stagePrevBtn.style.display = hasMulti ? 'inline-flex' : 'none';
-      if (stageNextBtn) stageNextBtn.style.display = hasMulti ? 'inline-flex' : 'none';
+      if(hasMulti)mountMediaOutline(vp.closest('.wf-md-shell'),tab,ctx,siblings);
     };
 
-    stagePrevBtn?.addEventListener('click', (e) => { e.stopPropagation(); openSibling(-1); });
-    stageNextBtn?.addEventListener('click', (e) => { e.stopPropagation(); openSibling(1); });
 
     mountSiblingControls(siblings);
     if ((siblings.length <= 1 || sibIdx < 0) && typeof ctx.getSiblingMediaAsync === 'function' && !tab.isMemory) {
@@ -932,8 +930,8 @@
     ctx.subbarControls.querySelector('[data-wf-el="bg-toggle"]')?.addEventListener('click', (e) => {
       ms.checker = !ms.checker;
       vp.classList.toggle('bg-checker', ms.checker);
-      e.target.classList.toggle('active', ms.checker);
-      e.target.textContent = ms.checker ? 'Grid' : 'Solid';
+      e.currentTarget.classList.toggle('active', ms.checker);
+      e.currentTarget.setAttribute('aria-pressed', String(ms.checker));
     });
 
     img.addEventListener('dblclick', (e) => {
@@ -1005,9 +1003,9 @@
     if (typeof ctx.setSubbarMeta === 'function') ctx.setSubbarMeta('Word Document');
     else ctx.subbarInfo.textContent = `${tab.relPath || tab.name} · Word Document`;
     ctx.subbarControls.innerHTML = `
-      <button type="button" class="wf-btn" data-wf-el="docx-out">-</button>
-      <span data-wf-el="docx-pct" style="font-size:11px;min-width:44px;text-align:center;">${Math.round(zoom * 100)}%</span>
-      <button type="button" class="wf-btn" data-wf-el="docx-in">+</button>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="docx-out" title="缩小" aria-label="缩小">−</button>
+      <span class="wf-reader-zoom" data-wf-el="docx-pct">${Math.round(zoom * 100)}%</span>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="docx-in" title="放大" aria-label="放大">＋</button>
     `;
     const applyZoom = (next, notify = true) => {
       zoom = Math.max(0.6, Math.min(2.0, next));
@@ -1048,28 +1046,24 @@
 
     if (typeof ctx.setSubbarMeta === 'function') ctx.setSubbarMeta(`${sheets.length} sheet(s)`);
     else ctx.subbarInfo.textContent = `${tab.relPath || tab.name} · ${sheets.length} sheet(s)`;
-    ctx.subbarControls.innerHTML = '';
+    const tabState=getOrCreateTabViewState(tab.path,ctx.paneId||'a');
+    const entries=sheets.map((name,index)=>({text:name,target:index,level:1}));
+    ctx.subbarControls.innerHTML=outlineButton('sheets-toc-btn','工作表');
     ctx.docStage.innerHTML = `
       <div class="wf-xlsx-wrap">
-        <div class="wf-xlsx-sheets" data-wf-el="xlsx-sheets"></div>
+        ${outlineMarkup(entries,'xlsx-sheets',tabState.tocOpen??sheets.length>1,false,'工作表')}
         <div class="wf-xlsx-table-wrap" data-wf-el="xlsx-table"></div>
       </div>`;
-
-    const tabState = getOrCreateTabViewState(tab.path, ctx.paneId || 'a');
-    const tabsEl = ctx.docStage.querySelector('[data-wf-el="xlsx-sheets"]');
+    const tabsEl=ctx.docStage.querySelector('[data-wf-el="xlsx-sheets"]');
     const tableEl = ctx.docStage.querySelector('[data-wf-el="xlsx-table"]');
     const drawSheet = (name, notify = true) => {
       tabState.sheetName = name;
-      tabsEl.querySelectorAll('.wf-sheet-tab').forEach((b) => b.classList.toggle('active', b.dataset.sheet === name));
+      tabsEl.querySelectorAll('[data-target]').forEach(button=>button.classList.toggle('active',sheets[Number(button.dataset.target)]===name));
       tableEl.innerHTML = window.XLSX.utils.sheet_to_html(wb.Sheets[name], { editable: false });
       if (notify) notifyViewStateChange();
     };
-
-    tabsEl.innerHTML = sheets.map((s) => `<button type="button" class="wf-sheet-tab" data-sheet="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('');
-    tabsEl.addEventListener('click', (e) => {
-      const btn = e.target.closest?.('[data-sheet]');
-      if (btn) drawSheet(btn.dataset.sheet, true);
-    });
+    bindNavigationEntries(tabsEl,entries,tab);
+    bindDocumentOutline(tabsEl,ctx.subbarControls.querySelector('[data-wf-el="sheets-toc-btn"]'),tabState,index=>drawSheet(sheets[Number(index)]));
     const initialSheet = (tabState.sheetName && sheets.includes(tabState.sheetName)) ? tabState.sheetName : sheets[0];
     drawSheet(initialSheet, false);
     attachScrollTracker(tableEl, tabState);
@@ -1131,12 +1125,12 @@
     };
 
     ctx.subbarControls.innerHTML = `
-      <button type="button" class="wf-btn" data-wf-el="pptx-prev">Prev</button>
-      <span data-wf-el="pptx-lbl" style="font-size:11px;min-width:46px;text-align:center;">1 / ${total}</span>
-      <button type="button" class="wf-btn" data-wf-el="pptx-next">Next</button>
-      <button type="button" class="wf-btn" data-wf-el="pptx-out">-</button>
-      <button type="button" class="wf-btn" data-wf-el="pptx-fit">Fit</button>
-      <button type="button" class="wf-btn" data-wf-el="pptx-in">+</button>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="pptx-prev" title="上一张幻灯片" aria-label="上一张幻灯片">‹</button>
+      <span class="wf-reader-zoom" data-wf-el="pptx-lbl">1 / ${total}</span>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="pptx-next" title="下一张幻灯片" aria-label="下一张幻灯片">›</button>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="pptx-out" title="缩小" aria-label="缩小">−</button>
+      <button type="button" class="wf-btn" data-wf-el="pptx-fit" title="适应显示区域">适应</button>
+      <button type="button" class="wf-btn wf-reading-icon" data-wf-el="pptx-in" title="放大" aria-label="放大">＋</button>
     `;
 
     measureFit();
@@ -1166,10 +1160,38 @@
   async function renderOfficeTab(tab, ctx) {
     if(/\.(docx|pptx)$/i.test(tab.path)&&window.__agcfOfficePreview){
       const paneId=ctx.paneId||'a';clearNonPdfResources(ctx.docStage,paneId);showDocStage(ctx);
-      const container=document.createElement('div');container.style.cssText='height:100%;width:100%;min-height:0';container.setAttribute('data-agcf-office','');ctx.docStage.append(container);
+      ctx.subbarControls.innerHTML='';
+      ctx.docStage.innerHTML='<div class="wf-md-shell"><div class="wf-office-center"><div data-agcf-office></div></div></div>';
+      const shell=ctx.docStage.querySelector('.wf-md-shell');
+      const container=shell.querySelector('[data-agcf-office]');
       const release=await window.__agcfOfficePreview(container,tab.path);
       if(!ctx.isCurrentTab(tab)){release?.();return;}
-      getPaneRes(paneId).officeCleanup=release;return;
+      getPaneRes(paneId).officeCleanup=release;
+      const slides=container.__agcfSlides;
+      const wordHeadings=[...container.querySelectorAll('#docx-viewport h1,#docx-viewport h2,#docx-viewport h3,#docx-viewport h4,#docx-viewport h5,#docx-viewport h6')];
+      const wordPages=wordHeadings.length?wordHeadings:[...container.querySelectorAll('#docx-viewport section.docx')];
+      const title=slides?'幻灯片':wordHeadings.length?'目录':'页面';
+      const entries=slides?Array.from({length:slides.count},(_,index)=>({target:index,level:1,text:'第 '+(index+1)+' 张'})):
+        wordPages.map((page,index)=>({target:index,level:Number(page.tagName[1])||1,text:page.matches('h1,h2,h3,h4,h5,h6')?page.textContent.trim():'第 '+(index+1)+' 页'}));
+      if(!entries.length)return;
+      const tabState=getOrCreateTabViewState(tab.path,paneId);
+      mountOutline(shell,ctx.subbarControls,entries,tabState,title,tab,target=>{
+        const index=Number(target);
+        if(slides)void slides.jump(index);
+        else wordPages[index]?.scrollIntoView({block:'start'});
+      });
+      if(slides){
+        const selectSlide=index=>{
+          tabState.slideIndex=index;
+          shell.querySelectorAll('.wf-toc-item').forEach(button=>button.classList.toggle('active',Number(button.dataset.target)===index));
+          notifyViewStateChange();
+        };
+        container.addEventListener('agcf-slide-changed',event=>selectSlide(event.detail.index));
+        const index=tabState.slideIndex||0;
+        if(index>0&&index<slides.count)await slides.jump(index);
+        else selectSlide(0);
+      }
+      return;
     }
     clearNonPdfResources(ctx.docStage, ctx.paneId || 'a');
     showDocStage(ctx);
@@ -1398,7 +1420,64 @@
     return { cols, totalMinPx, isWide: colCount >= 4 };
   }
 
-  // Safe Markdown Renderer (escapes raw HTML, renders real KaTeX, Mermaid diagrams, file-type link icons, GFM tables & alerts, preserves 1-based line metadata)
+  const markdownCodeLanguages = [
+    { aliases: /^(?:js|javascript|jsx|ts|typescript|tsx|c|h|cpp|c\+\+|csharp|cs|java|go|rust|rs|css)$/, comments: String.raw`\/\/[^\n]*|\/\*[\s\S]*?\*\/`, keywords: 'as async await break case class const continue default double else enum export extends false float fn for from func function if import int interface let match new null package private public return static string struct switch this throw true try type undefined use var void while yield' },
+    { aliases: /^(?:py|python|rb|ruby|sh|bash|zsh|shell|fish|yaml|yml|toml)$/, comments: String.raw`#[^\n]*`, keywords: 'and as async await break case class continue def do done elif else end esac except fi finally false False for from function if import in is lambda local nil None not or pass raise return set then true True try while with yield' },
+    { aliases: /^(?:json|jsonc)$/, comments: String.raw`\/\/[^\n]*|\/\*[\s\S]*?\*\/`, keywords: 'false null true' },
+    { aliases: /^sql$/, comments: String.raw`--[^\n]*|\/\*[\s\S]*?\*\/`, keywords: 'alter and as asc by case create delete desc distinct drop else end exists false from group having in insert into is join left like limit not null on or order outer right select set table then true union update values when where with' },
+  ];
+
+  function renderMarkdownCode(code, language) {
+    if (/^(?:tex|latex)$/.test(language)) {
+      const state = {};
+      return code.split('\n').map(line => line ? renderSourceLine(line, texLineSpans(line, state)) : '').join('\n');
+    }
+    if (language === 'diff' || language === 'patch') {
+      return code.split('\n').map(line => {
+        const style = line.startsWith('@@') ? 'keyword' : /^\+(?!\+\+)/.test(line) ? 'string' : /^-(?!--)/.test(line) ? 'removed' : '';
+        return style ? `<span class="wf-md-syntax-${style}">${escapeHtml(line)}</span>` : escapeHtml(line);
+      }).join('\n');
+    }
+    const grammar = markdownCodeLanguages.find(item => item.aliases.test(language));
+    if (!grammar) return escapeHtml(code);
+    const keywords = new Set(grammar.keywords.split(' '));
+    const strings = String.raw`"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\x60(?:\\.|[^\x60\\])*\x60`;
+    const tokens = new RegExp(String.raw`(?<comment>${grammar.comments})|(?<string>${strings})|(?<number>\b(?:0x[\da-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b)|(?<word>[$\w]+)`, 'gi');
+    let html = '';
+    let offset = 0;
+    for (const match of code.matchAll(tokens)) {
+      const { comment, string, number, word } = match.groups;
+      const style = comment ? 'comment' : string ? 'string' : number ? 'number' : keywords.has(language === 'sql' ? word.toLowerCase() : word) ? 'keyword' : '';
+      if (!style) continue;
+      html += escapeHtml(code.slice(offset, match.index));
+      html += `<span class="wf-md-syntax-${style}">${escapeHtml(match[0])}</span>`;
+      offset = match.index + match[0].length;
+    }
+    return html + escapeHtml(code.slice(offset));
+  }
+
+  // Preserve source line numbers while allowing only known disclosure markup.
+  function markdownDisclosures(lines) {
+    const tags = new Map();
+    const stack = [];
+    for (const [index, line] of lines.entries()) {
+      const opening = line.trim().match(/^<details(\s+open(?:\s*=\s*(?:"(?:open)?"|'(?:open)?'|open))?)?\s*>$/i);
+      if (opening) {
+        stack.push({ index, open: Boolean(opening[1]) });
+      } else if (/^\s*<\/details>\s*$/i.test(line) && stack.length) {
+        const fold = stack.pop();
+        let next = fold.index + 1;
+        while (next < index && !lines[next].trim()) next += 1;
+        const summary = lines[next]?.trim().match(/^<summary>\s*(.*?)\s*<\/summary>$/i);
+        if (summary) tags.set(next, { consumed: true });
+        tags.set(fold.index, { open: fold.open, summary: summary?.[1] || '展开详情', summaryLine: summary ? next + 1 : fold.index + 1, end: index + 1 });
+        tags.set(index, { endTag: true });
+      }
+    }
+    return tags;
+  }
+
+  // Safe Markdown renderer. Raw HTML remains escaped apart from known formatting tags.
   function renderSafeMarkdown(mdText, baseDir = '', getWorkspaceUris = null, paneId = 'a') {
     const codeBlocks = [];
     const mathBlocks = [];
@@ -1446,8 +1525,18 @@
       return `\n@@WF_MATH_BLOCK_${idx}@@${'\n'.repeat(Math.max(1, lineCount - 1))}`;
     });
 
+    const decorateInline = text => text
+      .replace(/(?<![=\\])==(?=\S)([^=\n]*?\S)==(?![=])/g, '<mark>$1</mark>')
+      .replace(/&lt;mark&gt;(.+?)&lt;\/mark&gt;/gi, '<mark>$1</mark>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+      .replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
     const formatInline = (raw) => {
       const inlineTokens = [];
+      const links = [];
+      const holdLink = html => `@@WF_LINK_${links.push(html) - 1}@@`;
+      const restoreInline = html => html.replace(/@@WF_INL_(\d+)@@/g, (_m, idx) => inlineTokens[Number(idx)] || '');
+      const restoreLinks = html => html.replace(/@@WF_LINK_(\d+)@@/g, (_m, idx) => links[Number(idx)] || '');
       let work = String(raw || '').replace(/`([^`\n]+)`/g, (_m, c) => {
         const idx = inlineTokens.length;
         inlineTokens.push(`<code>${escapeHtml(c)}</code>`);
@@ -1485,7 +1574,7 @@
           imgUrl = cleanSrc;
         }
         if (imgUrl) {
-          return `<img class="wf-md-img" src="${escapeHtml(imgUrl)}" alt="${alt}" loading="lazy" />`;
+          return holdLink(`<img class="wf-md-img" src="${escapeHtml(imgUrl)}" alt="${alt}" loading="lazy" />`);
         }
         return `[Image: ${alt || cleanSrc}]`;
       });
@@ -1493,32 +1582,30 @@
       // Markdown links [label](url) with inline file-type SVG icons on file:/// & local links
       s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)/g, (_m, label, url) => {
         const cleanUrl = url.replace(/&amp;/g, '&').trim();
+        const displayLabel = restoreLinks(restoreInline(decorateInline(label)));
         if (/^file:\/\/\//i.test(cleanUrl)) {
           const iconSvg = buildFileLinkIconHtml(cleanUrl);
           const title = decodeLinkTitle(cleanUrl);
-          return `<a class="wf-md-file-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}" title="${escapeHtml(title)}"><span class="wf-md-link-icon" aria-hidden="true">${iconSvg}</span><span class="wf-md-link-text">${label}</span></a>`;
+          return holdLink(`<a class="wf-md-file-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}" title="${escapeHtml(title)}"><span class="wf-md-link-icon" aria-hidden="true">${iconSvg}</span><span class="wf-md-link-text">${displayLabel}</span></a>`);
         }
         if (/^https?:\/\//i.test(cleanUrl)) {
-          return `<a class="wf-md-ext-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}" title="${escapeHtml(cleanUrl)}">${label}</a>`;
+          return holdLink(`<a class="wf-md-ext-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}" title="${escapeHtml(cleanUrl)}">${displayLabel}</a>`);
         }
         if (cleanUrl.startsWith('#')) {
-          return `<a class="wf-md-anchor-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}">${label}</a>`;
+          return holdLink(`<a class="wf-md-anchor-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}">${displayLabel}</a>`);
         }
         if (/^[A-Za-z0-9._\\/@\u4e00-\u9fff-]+(?:#L?\d+)?$/i.test(cleanUrl) && !/^javascript:/i.test(cleanUrl)) {
           const iconSvg = buildFileLinkIconHtml(cleanUrl);
-          return `<a class="wf-md-file-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}" title="${escapeHtml(cleanUrl)}"><span class="wf-md-link-icon" aria-hidden="true">${iconSvg}</span><span class="wf-md-link-text">${label}</span></a>`;
+          return holdLink(`<a class="wf-md-file-link" href="${escapeHtml(cleanUrl)}" data-wf-link="${escapeHtml(cleanUrl)}" title="${escapeHtml(cleanUrl)}"><span class="wf-md-link-icon" aria-hidden="true">${iconSvg}</span><span class="wf-md-link-text">${displayLabel}</span></a>`);
         }
         return `${label} (${url})`;
       });
 
-      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-      s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-      s = s.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
-      s = s.replace(/@@WF_INL_(\d+)@@/g, (_m, idx) => inlineTokens[Number(idx)] || '');
-      return s;
+      return restoreLinks(restoreInline(decorateInline(s)));
     };
 
     const lines = normalized.split('\n');
+    const disclosures = markdownDisclosures(lines);
     const out = [];
     const headings = [];
     let i = 0;
@@ -1593,6 +1680,17 @@
       const line = lines[i];
       const trimmed = line.trim();
 
+      const disclosure = disclosures.get(i);
+      if (disclosure) {
+        if (disclosure.endTag) out.push('</div></details>');
+        else if (!disclosure.consumed) {
+          const { open, summary, summaryLine, end } = disclosure;
+          out.push(`<details class="wf-md-disclosure"${open ? ' open' : ''} data-line-start="${i + 1}" data-line-end="${end}"><summary data-line-start="${summaryLine}" data-line-end="${summaryLine}">${formatInline(summary)}</summary><div class="wf-md-disclosure-body">`);
+        }
+        i += 1;
+        continue;
+      }
+
       if (!trimmed) {
         i += 1;
         continue;
@@ -1627,8 +1725,9 @@
           i += 1;
           continue;
         }
-        const langAttr = block.lang ? ` data-lang="${escapeHtml(block.lang)}"` : '';
-        out.push(`<pre${langAttr} ${lineAttrs}><code>${escapeHtml(block.code)}</code></pre>`);
+        const language = block.lang.split(/\s+/, 1)[0].toLowerCase();
+        const langLabel = escapeHtml(language || '纯文本');
+        out.push(`<div class="wf-md-code-block" ${lineAttrs}><div class="wf-md-code-header"><span>${langLabel}</span><button type="button" data-wf-el="code-copy" aria-label="复制代码" title="复制代码"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.4"/><path d="M10.5 4V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1H4"/></svg></button></div><pre><code>${renderMarkdownCode(block.code, language)}</code></pre></div>`);
         i += 1;
         continue;
       }
@@ -1657,7 +1756,7 @@
         const hid = `${paneId}-wf-h-${headings.length + 1}`;
         const rawText = hMatch[2].replace(/[`*$[\]]/g, '').trim();
         const lineNum = i + 1;
-        headings.push({ id: hid, level: lvl, text: rawText || `Section ${headings.length + 1}` });
+        headings.push({ id: hid, level: lvl, line: lineNum, text: rawText || `Section ${headings.length + 1}` });
         out.push(`<h${lvl} id="${hid}" data-line-start="${lineNum}" data-line-end="${lineNum}">${formatInline(hMatch[2])}</h${lvl}>`);
         i += 1;
         continue;
@@ -1747,6 +1846,7 @@
       while (
         i < lines.length &&
         lines[i].trim() &&
+        !disclosures.has(i) &&
         !/^@@WF_(?:CODE|MATH)_BLOCK_\d+@@$/.test(lines[i].trim()) &&
         !/^(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+|---+$|\*\*\*+$)/.test(lines[i].trim()) &&
         !(lines[i].includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1]))
@@ -1840,23 +1940,226 @@
     }
   }
 
-  function highlightLineHtml(lineText, queryLower) {
-    if (!queryLower) return escapeHtml(lineText) || ' ';
-    const src = lineText || '';
-    const lower = src.toLowerCase();
-    let out = '';
-    let pos = 0;
-    while (pos < src.length) {
-      const idx = lower.indexOf(queryLower, pos);
-      if (idx === -1) {
-        out += escapeHtml(src.slice(pos));
-        break;
+  const texMathEnvironments = new Set(['math','displaymath','equation','align','alignat','gather','multline','flalign','eqnarray']);
+  const texLiteralEnvironments = new Set(['verbatim','verbatim*','lstlisting','minted']);
+
+  const texSectionPrefix=/^\s*\\(part|chapter|section|subsection|subsubsection|paragraph|subparagraph)\*?\s*(?:\[[^\]]*\]\s*)?\{/;
+
+  function texLineSpans(line, state) {
+    const spans = [];
+    const add = (start, end, style) => {
+      if (end > start) spans.push({ start, end, style });
+    };
+    let end = 0;
+    const prefix=line.match(texSectionPrefix);
+    let argumentStart=prefix?prefix[0].length-1:-1;
+    let argumentStyle='argument-heading';
+    const bodyStyle=()=>state.math||state.mathEnvironment?'math':state.argument?.style;
+    if (state.literal) {
+      const close = line.indexOf('\\end{' + state.literal + '}');
+      if (close < 0) {
+        add(0, line.length, 'literal');
+        return spans;
       }
-      out += escapeHtml(src.slice(pos, idx));
-      out += `<mark class="wf-find-hit">${escapeHtml(src.slice(idx, idx + queryLower.length))}</mark>`;
-      pos = idx + queryLower.length;
+      add(0, close, 'literal');
+      end = close;
+      state.literal = '';
     }
-    return out || ' ';
+
+    // Read escaped characters before comment and math markers.
+    const tokens = /\\(begin|end)\s*\{([\w*:-]+)\}|\\(?:[a-zA-Z@]+|.)|%.*|\$\$?|[{}\[\]&_^]/g;
+    tokens.lastIndex = end;
+    for (let match = tokens.exec(line); match; match = tokens.exec(line)) {
+      const body=bodyStyle();
+      if(body)add(end,match.index,body);
+      const token = match[0];
+      end = match.index + token.length;
+      if (token.startsWith('%')) {
+        add(match.index, end, 'comment');
+      } else if (match[1]) {
+        const environment = match[2], name = environment.replace(/\*$/, '');
+        if (texMathEnvironments.has(name)) state.mathEnvironment = match[1] === 'begin';
+        const nameStart=match.index+token.lastIndexOf(environment);
+        const commandEnd=match.index+match[1].length+1;
+        add(match.index,commandEnd,'command');
+        add(commandEnd,nameStart,'punctuation');
+        add(nameStart,nameStart+environment.length,'environment');
+        add(nameStart+environment.length,end,'punctuation');
+        if (match[1] === 'begin' && texLiteralEnvironments.has(environment)) {
+          const close = line.indexOf('\\end{' + environment + '}', end);
+          if (close < 0) {
+            state.literal = environment;
+            add(end, line.length, 'literal');
+            return spans;
+          }
+          add(end, close, 'literal');
+          end = close;
+        }
+      } else if (token === '\\verb') {
+        const start = line[end] === '*' ? end + 1 : end;
+        const delimiter = line[start];
+        const close = delimiter && !/\s/.test(delimiter) ? line.indexOf(delimiter, start + 1) : -1;
+        if (close >= 0) end = close + 1;
+        add(match.index, end, 'literal');
+      } else if (token === '$' || token === '$$' || /^\\[()[\]]$/.test(token)) {
+        if (token === '\\(' || token === '\\[') state.math = token === '\\(' ? '\\)' : '\\]';
+        else if (state.math === token) state.math = '';
+        else if (!state.math && token.startsWith('$')) state.math = token;
+        add(match.index, end, 'math');
+      } else {
+        if(token.startsWith('\\')){
+          add(match.index,end,body==='math'?'math-command':'command');
+          if(!body&&token==='\\label'){
+            const bracket=line.slice(end).match(/^\s*\{/);
+            if(bracket){argumentStart=end+bracket[0].length-1;argumentStyle='environment';}
+          }
+        }else{
+          if(token==='{'){
+            if(match.index===argumentStart)state.argument={depth:1,style:argumentStyle};
+            else if(state.argument)state.argument.depth++;
+          }else if(token==='}'&&state.argument&&--state.argument.depth===0)state.argument=null;
+          add(match.index,end,body==='math'?'math':'punctuation');
+        }
+      }
+      tokens.lastIndex = end;
+    }
+    if(bodyStyle())add(end,line.length,bodyStyle());
+    return spans;
+  }
+
+  function renderSourceLine(line, syntax) {
+    let html = '';
+    let offset = 0;
+    for (const {start,end,style} of syntax) {
+      html += escapeHtml(line.slice(offset,start));
+      html += '<span class="wf-tex-' + style + '">' + escapeHtml(line.slice(start,end)) + '</span>';
+      offset = end;
+    }
+    return html + escapeHtml(line.slice(offset)) || ' ';
+  }
+
+  function enableTexEditorColor(editor,onSourceChange) {
+    const wrap=editor.parentElement;
+    wrap.classList.add('wf-tex-edit');
+    const backdrop=document.createElement('pre');
+    backdrop.className='wf-tex-edit-backdrop';
+    backdrop.setAttribute('aria-hidden','true');
+    editor.before(backdrop);
+    const syncScroll=()=>{
+      backdrop.scrollTop=editor.scrollTop;
+      backdrop.scrollLeft=editor.scrollLeft;
+    };
+    let pending=false;
+    const refresh=()=>{
+      if(pending)return;
+      pending=true;
+      requestAnimationFrame(()=>{
+        pending=false;
+        if(!editor.isConnected)return;
+        const state={math:'',mathEnvironment:false,literal:''};
+        const lines=editor.value.split('\n');
+        backdrop.innerHTML=lines.map(line=>renderSourceLine(line,texLineSpans(line,state))).join('\n');
+        onSourceChange(lines);
+        syncScroll();
+        wrap.classList.add('wf-tex-edit-ready');
+      });
+    };
+    editor.addEventListener('scroll',syncScroll,{passive:true});
+    editor.addEventListener('compositionstart',()=>wrap.setAttribute('data-composing',''));
+    editor.addEventListener('compositionend',()=>{
+      wrap.removeAttribute('data-composing');
+      refresh();
+    });
+    refresh();
+    return refresh;
+  }
+
+  function texHeadings(lines) {
+    const levels = ['part','chapter','section','subsection','subsubsection','paragraph','subparagraph'];
+    return lines.flatMap((line,index)=>{
+      const command = line.match(texSectionPrefix);
+      if (!command) return [];
+      let depth=1;
+      let end=command[0].length;
+      for (;end<line.length;end++){
+        const char=line[end];
+        if(char==='\\') {end++;continue;}
+        if(char==='{') depth++;
+        if(char==='}'&&--depth===0) break;
+      }
+      const text=line.slice(command[0].length,end).trim();
+      return text ? [{text,target:index+1,line:index+1,level:Math.max(1,levels.indexOf(command[1]))}] : [];
+    });
+  }
+
+  function outlineMarkup(entries, key, open, auto=false, title='目录') {
+    return `<aside data-wf-el="${key}" class="wf-md-toc${open?'':' collapsed'}"${auto?' data-wf-toc-auto="1"':''} aria-label="${title}">
+      <header class="wf-toc-hdr"><span class="wf-toc-title">${title}</span>
+        <button type="button" class="wf-icon-btn wf-toc-close-btn" aria-label="收起左侧导航" title="收起左侧导航">×</button>
+      </header><div class="wf-toc-list">${entries.map(entry=>`<div class="agcf-navigation-row"><button type="button" class="wf-toc-item wf-toc-l${Math.min(5,entry.level)}" data-target="${escapeHtml(String(entry.id??entry.target))}" title="${escapeHtml(entry.text)}">${escapeHtml(entry.text)}</button></div>`).join('')}
+      </div></aside>`;
+  }
+
+  function bindNavigationEntries(sidebar,entries,tab,dragOnly=false) {
+    if(tab.isMemory||!tab.path)return;
+    sidebar.querySelectorAll('.wf-toc-item').forEach((item,index)=>{
+      const entry=entries[index];
+      if(!entry)return;
+      const reference=entry.path?{path:entry.path}:{path:tab.path,label:entry.text,line:entry.line};
+      if(dragOnly)window.__agcfBindNavigationDrag?.(item,reference);
+      else window.__agcfBindNavigationReference?.(item.parentElement,item,reference);
+    });
+  }
+
+  function outlineButton(key,label='目录') {
+    return `<button type="button" class="wf-btn wf-reading-icon" data-wf-el="${key}" aria-label="${label}" title="${label}" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 5h2m3 0h7M4 10h2m3 0h7M4 15h2m3 0h7"/></svg>
+    </button>`;
+  }
+
+  function bindDocumentOutline(sidebar,toggle,tabState,jump) {
+    const setOpen=open=>{
+      sidebar.classList.toggle('collapsed',!open);
+      toggle.classList.toggle('active',open);
+      toggle.setAttribute('aria-pressed',String(open));
+    };
+    const change=open=>{setOpen(open);tabState.tocOpen=open;notifyViewStateChange();};
+    setOpen(!sidebar.classList.contains('collapsed'));
+    toggle.onclick=()=>change(window.__agcfCloseFolderNavigator?.()||sidebar.classList.contains('collapsed'));
+    sidebar.querySelector('.wf-toc-close-btn').onclick=()=>{change(false);toggle.focus({preventScroll:true});};
+    sidebar.addEventListener('click',event=>{
+      const entry=event.target.closest('[data-target]');
+      if(!entry)return;
+      jump(entry.dataset.target);
+      sidebar.querySelector('.active')?.classList.remove('active');
+      entry.classList.add('active');
+    });
+  }
+
+  function mountMediaOutline(shell,tab,ctx,files) {
+    const tabState=getOrCreateTabViewState(tab.path,ctx.paneId||'a');
+    const entries=files.map((file,index)=>({target:index,level:1,text:file.name||file.path.split('/').at(-1)}));
+    entries.forEach((entry,index)=>{entry.path=files[index].path;});
+    mountOutline(shell,ctx.subbarControls,entries,tabState,'同目录媒体',tab,target=>{
+      const file=files[Number(target)];
+      if(!file?.path||normKey(file.path)===normKey(tab.path))return;
+      void ctx.switchSiblingMedia(tab.path,file.path);
+    });
+    const current=files.findIndex(file=>normKey(file.path)===normKey(tab.path));
+    const button=shell.querySelector('.wf-toc-item[data-target="'+current+'"]');
+    button?.classList.add('active');
+    button?.setAttribute('aria-current','true');
+  }
+
+  function mountOutline(shell,toolbar,entries,tabState,title,tab,jump) {
+    shell.querySelector('[data-wf-el="format-toc"]')?.remove();
+    toolbar.querySelector('[data-wf-el="format-toc-btn"]')?.remove();
+    if(!entries.length)return;
+    shell.insertAdjacentHTML('afterbegin',outlineMarkup(entries,'format-toc',tabState.tocOpen??shell.clientWidth>=820,false,title));
+    toolbar.insertAdjacentHTML('afterbegin',outlineButton('format-toc-btn',title));
+    const sidebar=shell.querySelector('[data-wf-el="format-toc"]');
+    bindDocumentOutline(sidebar,toolbar.querySelector('[data-wf-el="format-toc-btn"]'),tabState,jump);
+    bindNavigationEntries(sidebar,entries,tab,title==='目录');
   }
 
   function renderBinaryCard(tab, payload, ctx) {
@@ -1875,7 +2178,6 @@
     else ctx.subbarInfo.textContent = `${tab.relPath || tab.name} · ${sizeText}`;
     ctx.subbarControls.innerHTML = `
       <button type="button" class="wf-btn" data-wf-el="bin-reveal">Reveal</button>
-      <button type="button" class="wf-btn wf-btn-accent" data-wf-el="bin-default">Open External</button>
     `;
     ctx.docStage.innerHTML = `
       <div class="wf-binary-stage">
@@ -1897,13 +2199,12 @@
           <div class="wf-bin-actions">
             <button type="button" class="wf-btn" data-wf-el="bin-copy">Copy Path</button>
             <button type="button" class="wf-btn" data-wf-el="bin-reveal-2">Reveal in Explorer</button>
-            <button type="button" class="wf-btn wf-btn-accent" data-wf-el="bin-open-2">Open with Default App</button>
+            <button type="button" class="wf-btn wf-btn-accent" data-wf-el="bin-open-2">用系统默认应用打开</button>
           </div>
         </div>
       </div>`;
 
     ctx.subbarControls.querySelector('[data-wf-el="bin-reveal"]')?.addEventListener('click', () => ctx.revealPath(tab.path));
-    ctx.subbarControls.querySelector('[data-wf-el="bin-default"]')?.addEventListener('click', () => ctx.openDefault(tab.path));
     ctx.docStage.querySelector('[data-wf-el="bin-reveal-2"]')?.addEventListener('click', () => ctx.revealPath(tab.path));
     ctx.docStage.querySelector('[data-wf-el="bin-open-2"]')?.addEventListener('click', () => ctx.openDefault(tab.path));
     ctx.docStage.querySelector('[data-wf-el="bin-copy"]')?.addEventListener('click', async () => {
@@ -1947,6 +2248,7 @@
     const ext = (data.ext || tab.ext || '').toLowerCase();
     const isMd = ext === '.md' || ext === '.markdown' || ext === '.mdx';
     const isHtml = ext === '.html' || ext === '.htm';
+    const isTex = ['.tex','.ltx','.sty','.cls'].includes(ext);
     const writable = Boolean(data.writable) && !tab.isMemory;
     const tabState = getOrCreateTabViewState(tab.path, paneId);
 
@@ -1966,36 +2268,38 @@
     }
     tabState.textMode = tab.textMode;
     if (typeof tab.wrapLines !== 'boolean') tab.wrapLines = true;
-    let findQuery = '';
-    let currentHitIdx = -1;
 
     const getActiveContent = () => draftState.draft;
     const isDirtyNow = () => draftState.draft !== draftState.original;
 
     const saveDraft = async () => {
-      if (!writable) return;
+      if (!writable || draftState.saving || !isDirtyNow()) return;
+      const content = draftState.draft;
+      draftState.saving = true;
       try {
         const res = await ctx.apiPostJson('/api/wf/write-text', {
           path: tab.path,
-          content: draftState.draft,
+          content,
           revision:draftState.revision,
           workspaceUris: ctx.getWorkspaceUris(),
         });
-        draftState.original = draftState.draft;
+        draftState.original = content;
         draftState.revision=res.revision;
-        ctx.setDirty(tab.path, false);
+        ctx.setDirty(tab.path, isDirtyNow());
         tab.size = res.size;
-        ctx.showToast(`Saved · ${tab.name}`);
-        updateStatusBar();
+        ctx.showToast(isDirtyNow() ? '已保存，仍有较新的编辑未保存' : `已保存 · ${tab.name}`);
+        if (ctx.isCurrentTab(tab)) updateStatusBar();
       } catch (err) {
-        ctx.showToast(`Save failed: ${err?.message || 'Error'}`);
+        ctx.showToast(`保存失败，编辑已保留。 ${err?.message || ''}`);
+      } finally {
+        draftState.saving = false;
       }
     };
 
     const updateStatusBar = () => {
       const linesCount = getActiveContent().split(/\r?\n/).length;
       const dirtyLabel = isDirtyNow() ? ' · Unsaved' : '';
-      const meta = `${linesCount} lines${dirtyLabel}`;
+      const meta = `${linesCount} lines${dirtyLabel}${!writable && !tab.isMemory ? ' · 只读' : ''}`;
       if (typeof ctx.setSubbarMeta === 'function') ctx.setSubbarMeta(meta);
       else ctx.subbarInfo.textContent = `${tab.relPath || tab.path} · ${meta}`;
     };
@@ -2005,16 +2309,16 @@
 
       const modeBtns = [];
       if (isMd) {
-        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'rendered' ? ' active' : ''}" data-mode="rendered">Preview</button>`);
-        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'source' ? ' active' : ''}" data-mode="source">Source</button>`);
+        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'rendered' ? ' active' : ''}" data-mode="rendered">预览</button>`);
+        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'source' ? ' active' : ''}" data-mode="source">源码</button>`);
       } else if (isHtml) {
-        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'preview' ? ' active' : ''}" data-mode="preview">Preview</button>`);
-        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'source' ? ' active' : ''}" data-mode="source">Source</button>`);
+        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'preview' ? ' active' : ''}" data-mode="preview">预览</button>`);
+        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'source' ? ' active' : ''}" data-mode="source">源码</button>`);
       } else {
-        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'source' ? ' active' : ''}" data-mode="source">View</button>`);
+        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'source' ? ' active' : ''}" data-mode="source">阅读</button>`);
       }
       if (writable) {
-        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'edit' ? ' active' : ''}" data-mode="edit">Edit</button>`);
+        modeBtns.push(`<button type="button" class="wf-btn${tab.textMode === 'edit' ? ' active' : ''}" data-mode="edit">编辑</button>`);
       }
 
       let mdMaxWidth = readMdMaxWidth();
@@ -2026,24 +2330,23 @@
             <button type="button" class="wf-btn wf-font-size-btn" data-wf-el="md-font-dec" title="减小 Markdown 正文字号">A-</button>
             <button type="button" class="wf-btn wf-font-size-btn" data-wf-el="md-font-inc" title="增大 Markdown 正文字号">A+</button>
           </span>
-          <button type="button" class="wf-btn${mdMaxWidth ? ' active' : ''}" data-wf-el="md-max-width-btn" title="切换全文与表格最大宽度 (Max Width)" aria-pressed="${mdMaxWidth ? 'true' : 'false'}">Max Width</button>
-          <button type="button" class="wf-btn" data-wf-el="md-toc-btn">TOC</button>
+          <button type="button" class="wf-btn${mdMaxWidth ? ' active' : ''}" data-wf-el="md-max-width-btn" title="切换全文与表格最大宽度 (Max Width)" aria-pressed="${mdMaxWidth ? 'true' : 'false'}">宽版</button>
+          ${outlineButton('md-toc-btn')}
         `;
       } else if (tab.textMode === 'preview' && isHtml) {
         extraCtrls = `
-          <button type="button" class="wf-btn" data-wf-el="html-reload">Reload</button>
-          <button type="button" class="wf-btn" data-wf-el="html-browser">Open External</button>
+          <button type="button" class="wf-btn" data-wf-el="html-reload">刷新</button>
         `;
       } else if (tab.textMode === 'source') {
         extraCtrls = `
-          <input data-wf-el="txt-find" class="wf-subbar-input" type="text" value="${escapeHtml(findQuery)}" placeholder="Find in file..." />
-          <button type="button" class="wf-btn" data-wf-el="find-next">Next</button>
-          <button type="button" class="wf-btn${tab.wrapLines ? ' active' : ''}" data-wf-el="txt-wrap">Wrap</button>
+          <button type="button" class="wf-btn wf-reading-icon${tab.wrapLines ? ' active' : ''}" data-wf-el="txt-wrap" title="自动换行" aria-label="自动换行" aria-pressed="${tab.wrapLines}">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 5h14M3 9h11a2.5 2.5 0 1 1 0 5H8m2-2-2 2 2 2M3 14h2"/></svg>
+          </button>
         `;
       } else if (tab.textMode === 'edit' && writable) {
         extraCtrls = `
-          <button type="button" class="wf-btn wf-btn-accent" data-wf-el="txt-save">Save (Ctrl+S)</button>
-          <button type="button" class="wf-btn" data-wf-el="txt-discard">Discard</button>
+          <button type="button" class="wf-btn wf-btn-accent" data-wf-el="txt-save">保存</button>
+          <button type="button" class="wf-btn" data-wf-el="txt-discard">放弃修改</button>
         `;
       }
 
@@ -2062,12 +2365,37 @@
         ctx.docStage.innerHTML = `<div class="wf-editor-wrap"><textarea data-wf-el="editor" class="wf-editor" spellcheck="false"></textarea></div>`;
         const ta = ctx.docStage.querySelector('[data-wf-el="editor"]');
         ta.value = draftState.draft;
-        ta.addEventListener('input', () => {
+        let refreshColors;
+        if(isTex){
+          const editor=ta.parentElement;
+          const shell=document.createElement('div');
+          shell.className='wf-md-shell';
+          editor.before(shell);
+          shell.append(editor);
+          let outlineSignature;
+          refreshColors=enableTexEditorColor(ta,lines=>{
+            const entries=texHeadings(lines);
+            const signature=JSON.stringify(entries);
+            if(signature===outlineSignature)return;
+            outlineSignature=signature;
+            mountOutline(shell,ctx.subbarControls,entries,tabState,'目录',tab,target=>{
+              const index=Number(target)-1;
+              const offset=ta.value.split('\n').slice(0,index).reduce((sum,line)=>sum+line.length+1,0);
+              ta.focus({preventScroll:true});
+              ta.setSelectionRange(offset,offset);
+              ta.scrollTop=Math.max(0,index*(parseFloat(getComputedStyle(ta).lineHeight)||20)-ta.clientHeight/2);
+            });
+          });
+        }
+        const updateDraft=()=>{
           draftState.draft = ta.value;
           ctx.setDirty(tab.path, isDirtyNow());
           updateStatusBar();
-        });
+          refreshColors?.();
+        };
+        ta.addEventListener('input',updateDraft);
         ta.addEventListener('keydown', (e) => {
+          if(e.isComposing)return;
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
             e.preventDefault();
             void saveDraft();
@@ -2077,22 +2405,30 @@
             const end = ta.selectionEnd;
             ta.value = `${ta.value.slice(0, start)}  ${ta.value.slice(end)}`;
             ta.selectionStart = ta.selectionEnd = start + 2;
-            draftState.draft = ta.value;
-            ctx.setDirty(tab.path, isDirtyNow());
-            updateStatusBar();
+            updateDraft();
           }
         });
         ctx.subbarControls.querySelector('[data-wf-el="txt-save"]')?.addEventListener('click', () => void saveDraft());
         ctx.subbarControls.querySelector('[data-wf-el="txt-discard"]')?.addEventListener('click', () => {
-          draftState.draft = draftState.original;
           ta.value = draftState.original;
-          ctx.setDirty(tab.path, false);
-          updateStatusBar();
+          updateDraft();
           ctx.showToast('Reverted unsaved changes');
         });
         attachScrollTracker(ta, tabState);
-        restoreScrollNow(ta, tabState);
-        ta.focus();
+        const requestedLine = tab.targetLine;
+        if (requestedLine > 0) {
+          const lines = ta.value.split('\n');
+          const line = Math.min(requestedLine, lines.length);
+          const start = lines.slice(0, line - 1).reduce((length, content) => length + content.length + 1, 0);
+          tab.targetLine = 0;
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(start, start);
+          const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+          ta.scrollTop = Math.max(0, (line - 1) * lineHeight - ta.clientHeight / 2);
+        } else {
+          restoreScrollNow(ta, tabState);
+          ta.focus();
+        }
         return;
       }
 
@@ -2100,35 +2436,21 @@
         const mdDir = dirOfPath(tab.path);
         const { html, headings, mermaidBlocks } = renderSafeMarkdown(getActiveContent(), mdDir, ctx.getWorkspaceUris, paneId);
         const isSplit = Boolean(ctx.docStage.closest?.('.wf-split-container:not(.split-none)'));
-        const defaultToc = !isSplit && headings.length >= 2 && (ctx.docStage.clientWidth || 0) >= 980;
+        const defaultToc = !isSplit && headings.length>0 && ctx.docStage.clientWidth>=600;
         const showTocInitial = typeof tabState.tocOpen === 'boolean' ? tabState.tocOpen : defaultToc;
-        const tocHtml = headings.length
-          ? headings
-              .map((h) => `<button type="button" class="wf-toc-item wf-toc-l${h.level}" data-target="${escapeHtml(h.id)}" title="${escapeHtml(h.text)}">${escapeHtml(h.text)}</button>`)
-              .join('')
-          : '<div class="wf-toc-empty">No headings</div>';
-
         ctx.docStage.innerHTML = `
           <div class="wf-md-shell">
+            ${outlineMarkup(headings,'md-toc',showTocInitial,typeof tabState.tocOpen!=='boolean')}
             <div data-wf-el="md-scroll" class="wf-md-scroll">
               <article data-wf-el="md-body" class="wf-md-body${mdMaxWidth ? ' wf-md-max-width' : ''}">${html}</article>
             </div>
-            <aside data-wf-el="md-toc" class="wf-md-toc${showTocInitial ? '' : ' collapsed'}"${typeof tabState.tocOpen === 'boolean' ? '' : ' data-wf-toc-auto="1"'} aria-label="Outline">
-              <div class="wf-toc-hdr">
-                <span class="wf-toc-title">Outline (${headings.length})</span>
-                <button type="button" class="wf-icon-btn wf-toc-close-btn" data-wf-el="md-toc-close" title="关闭大纲 (TOC)" aria-label="关闭大纲">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                </button>
-              </div>
-              <div class="wf-toc-list">${tocHtml}</div>
-            </aside>
           </div>`;
 
         const scrollEl = ctx.docStage.querySelector('[data-wf-el="md-scroll"]');
         const mdBodyEl = ctx.docStage.querySelector('[data-wf-el="md-body"]');
         const tocEl = ctx.docStage.querySelector('[data-wf-el="md-toc"]');
+        bindNavigationEntries(tocEl,headings,tab,true);
         const tocBtn = ctx.subbarControls.querySelector('[data-wf-el="md-toc-btn"]');
-        const tocCloseBtn = ctx.docStage.querySelector('[data-wf-el="md-toc-close"]');
         const maxWidthBtn = ctx.subbarControls.querySelector('[data-wf-el="md-max-width-btn"]');
 
         // Track if user manually interacts with scroll before Mermaid async layout finishes
@@ -2232,18 +2554,24 @@
           tocBtn.setAttribute('aria-pressed', showTocInitial ? 'true' : 'false');
           tocBtn.style.display = headings.length ? '' : 'none';
           tocBtn.addEventListener('click', () => {
-            setTocOpen(tocEl?.classList.contains('collapsed'));
+            setTocOpen(window.__agcfCloseFolderNavigator?.()||tocEl?.classList.contains('collapsed'));
           });
         }
-        tocCloseBtn?.addEventListener('click', () => {
+        tocEl.querySelector('.wf-toc-close-btn').addEventListener('click', () => {
           setTocOpen(false);
+          tocBtn.focus({preventScroll:true});
         });
 
+        const scrollToHeading = id => {
+          const target = ctx.docStage.querySelector(`#${id}`);
+          if (!target) return;
+          for (let fold = target.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
         tocEl?.addEventListener('click', (e) => {
           const btn = e.target.closest?.('.wf-toc-item[data-target]');
           if (!btn) return;
-          const target = ctx.docStage.querySelector(`#${btn.dataset.target}`);
-          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          scrollToHeading(btn.dataset.target);
         });
 
         if (headings.length > 0 && scrollEl && tocEl) {
@@ -2255,7 +2583,7 @@
             const topRef = scrollEl.getBoundingClientRect().top + 36;
             let activeId = headings[0].id;
             for (const item of headingNodes) {
-              if (item.node && item.node.getBoundingClientRect().top <= topRef) {
+              if (item.node && !item.node.closest('details:not([open])') && item.node.getBoundingClientRect().top <= topRef) {
                 activeId = item.id;
               }
             }
@@ -2271,6 +2599,12 @@
         }
 
         mdBodyEl?.addEventListener('click', (e) => {
+          const copyButton = e.target.closest?.('[data-wf-el="code-copy"]');
+          if (copyButton) {
+            const code = copyButton.closest('.wf-md-code-block').querySelector('code').textContent;
+            void ctx.copyText(code).then(ok => ctx.showToast(ok ? '已复制代码' : '复制失败'));
+            return;
+          }
           const expandBtn = e.target.closest?.('[data-wf-el="table-max-width"]');
           if (expandBtn) {
             e.preventDefault();
@@ -2361,7 +2695,7 @@
             e.preventDefault();
             const slug = href.slice(1).toLowerCase();
             const match = headings.find((h) => h.id === slug || h.text.toLowerCase().includes(slug));
-            if (match) ctx.docStage.querySelector(`#${match.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (match) scrollToHeading(match.id);
             return;
           }
           if (href.toLowerCase().startsWith('file:///')) {
@@ -2501,58 +2835,49 @@
         ifr?.addEventListener('load', bindHtmlFrameSelection);
         loadHtmlFrame();
         ctx.subbarControls.querySelector('[data-wf-el="html-reload"]')?.addEventListener('click', loadHtmlFrame);
-        ctx.subbarControls.querySelector('[data-wf-el="html-browser"]')?.addEventListener('click', () => ctx.openDefault(tab.path));
         return;
       }
 
       // Source / Line-numbered Code View
-      const drawSource = () => {
-        const lines = getActiveContent().replace(/\r\n/g, '\n').split('\n');
-        const qLower = findQuery.trim().toLowerCase();
-        const rowsHtml = lines
-          .map((line, idx) => `<tr data-line="${idx + 1}"><td class="wf-ln">${idx + 1}</td><td class="wf-lc">${highlightLineHtml(line, qLower)}</td></tr>`)
-          .join('');
-        ctx.docStage.innerHTML = `<div data-wf-el="code-wrap" class="wf-code-wrap${tab.wrapLines ? ' wf-wrap' : ''}"><table class="wf-code-table"><tbody>${rowsHtml}</tbody></table></div>`;
-      };
-      drawSource();
+      const lines = getActiveContent().replace(/\r\n/g, '\n').split('\n');
+      const headings = isTex ? texHeadings(lines) : [];
+      const texState = { math: '', mathEnvironment: false, literal: '' };
+      const rowsHtml = lines.map((line, idx) => {
+        const syntax = isTex ? texLineSpans(line, texState) : [];
+        return `<tr data-line="${idx + 1}"><td class="wf-ln">${idx + 1}</td><td class="wf-lc">${renderSourceLine(line, syntax)}</td></tr>`;
+      }).join('');
+      const tocOpen = tabState.tocOpen ?? (ctx.docStage.clientWidth >= 530 && headings.length > 0);
+      ctx.docStage.innerHTML = `<div class="wf-md-shell">
+        ${headings.length ? outlineMarkup(headings,'tex-toc',tocOpen) : ''}
+        <div data-wf-el="code-wrap" class="wf-code-wrap${tab.wrapLines ? ' wf-wrap' : ''}${isTex ? ' wf-tex-source' : ''}"><table class="wf-code-table"><tbody>${rowsHtml}</tbody></table></div>
+      </div>`;
+      if(headings.length){
+        const sidebar=ctx.docStage.querySelector('[data-wf-el="tex-toc"]');
+        bindNavigationEntries(sidebar,headings,tab,true);
+        ctx.subbarControls.insertAdjacentHTML('afterbegin',outlineButton('tex-toc-btn'));
+        bindDocumentOutline(sidebar,
+          ctx.subbarControls.querySelector('[data-wf-el="tex-toc-btn"]'),tabState,line=>{
+            ctx.docStage.querySelector(`tr[data-line="${Number(line)}"]`)?.scrollIntoView({block:'center'});
+          });
+      }
       const codeWrapEl = ctx.docStage.querySelector('[data-wf-el="code-wrap"]');
       attachScrollTracker(codeWrapEl, tabState);
       if (tab.targetLine > 0) {
         const row = ctx.docStage.querySelector(`tr[data-line="${tab.targetLine}"]`);
         tab.targetLine = 0;
         if (row) {
+          row.setAttribute('data-source-target','');
           row.style.background = 'var(--wf-selected)';
-          requestAnimationFrame(() => row.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+          requestAnimationFrame(() => row.scrollIntoView({ block: 'center', behavior: 'instant' }));
         }
       } else {
         restoreScrollNow(codeWrapEl, tabState);
       }
 
-      const findEl = ctx.subbarControls.querySelector('[data-wf-el="txt-find"]');
-      findEl?.addEventListener('input', () => {
-        findQuery = findEl.value;
-        currentHitIdx = -1;
-        drawSource();
-      });
-      const stepHit = () => {
-        const hits = Array.from(ctx.docStage.querySelectorAll('.wf-find-hit'));
-        if (!hits.length) return;
-        hits.forEach((h) => h.classList.remove('current'));
-        currentHitIdx = (currentHitIdx + 1) % hits.length;
-        const target = hits[currentHitIdx];
-        target.classList.add('current');
-        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      };
-      ctx.subbarControls.querySelector('[data-wf-el="find-next"]')?.addEventListener('click', stepHit);
-      findEl?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          stepHit();
-        }
-      });
       ctx.subbarControls.querySelector('[data-wf-el="txt-wrap"]')?.addEventListener('click', (e) => {
         tab.wrapLines = !tab.wrapLines;
-        e.target.classList.toggle('active', tab.wrapLines);
+        e.currentTarget.classList.toggle('active', tab.wrapLines);
+        e.currentTarget.setAttribute('aria-pressed', String(tab.wrapLines));
         ctx.docStage.querySelector('[data-wf-el="code-wrap"]')?.classList.toggle('wf-wrap', tab.wrapLines);
         notifyViewStateChange();
       });

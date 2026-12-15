@@ -25,6 +25,17 @@
       header,.toolbar,.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--border,#ddd)}header strong{flex:1}button,input,select{font:inherit;color:inherit;border:1px solid var(--border,#aaa);border-radius:5px;background:var(--background,#fff);padding:7px;min-height:34px}button{cursor:pointer}button:hover{background:var(--secondary,#eee)}button:disabled{opacity:.5;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ring,#2563eb);outline-offset:2px}input.path{flex:1;min-width:140px}input.search{flex:1;min-width:100px}label{display:flex;align-items:center;gap:5px}.status[data-pdf]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.status{padding:7px 12px;border-bottom:1px solid var(--border,#ddd);overflow-wrap:anywhere;min-height:32px}main{flex:1;min-height:0;min-width:0;overflow:auto;position:relative}p{padding:12px}.list{display:flex;flex-direction:column;gap:4px;padding:8px}.list button{flex-shrink:0;text-align:left;overflow-wrap:anywhere}.split{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);flex:1;min-height:0}.split>.list,.detail{overflow:auto;min-height:0}.detail{display:flex;flex-direction:column}.diff{margin:0;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace;user-select:text}.add{color:#137333}.del{color:#b3261e}.text{margin:0;padding:12px;white-space:pre;tab-size:4;font:13px/1.6 ui-monospace,monospace;user-select:text}.text mark{background:#ffe082;color:#202124}.fill{display:flex;flex-direction:column;height:100%;min-height:0}.scroll{flex:1;min-height:0;overflow:auto}.grid table{border-collapse:separate;border-spacing:0;font-size:12px;background:#fff;color:#202124}.grid td,.grid th{border-right:1px solid #ddd;border-bottom:1px solid #ddd;padding:5px 8px;min-width:75px;max-width:340px;white-space:pre-wrap;overflow-wrap:anywhere}.grid th{position:sticky;top:0;background:#edf0f3;z-index:1}.grid td[aria-selected=true]{outline:2px solid #2563eb;outline-offset:-2px;background:#e8f0fe}.grid td{cursor:cell}.grid tbody th{left:0;top:auto}.formula{padding:8px;font:12px ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.image-scroll{overflow:auto;flex:1;min-height:0;touch-action:none;background-color:#eee;background-image:conic-gradient(#ddd 25%,transparent 0 50%,#ddd 0 75%,transparent 0);background-size:20px 20px}.image-stage{position:relative;margin:auto}.image-stage img{position:absolute;left:50%;top:50%;max-width:none;user-select:none;transform-origin:center}.office{height:100%;min-height:0;position:relative}.commit strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.commit{display:flex;flex-direction:column;gap:4px}.muted{font-size:11px;opacity:.8}.commit[aria-pressed=true]{background:var(--secondary,#eee);border-color:var(--ring,#2563eb)}.selected{border-color:var(--ring,#2563eb)}
       :host{--diff-add-bg:#e6ffec;--diff-del-bg:#ffebe9;--diff-add-fg:#116329;--diff-del-fg:#a40e26}
       .diff-line{display:grid;grid-template-columns:44px 44px minmax(0,1fr);min-height:1.6em;white-space:normal}.diff-line .line-text{white-space:pre-wrap;overflow-wrap:anywhere;padding:0 8px}.diff-line .line-number{text-align:right;user-select:none;opacity:.7;padding-right:8px;font-size:11px;border-right:1px solid #8883}.diff-line.add,.diff-count.add{color:var(--diff-add-fg);background:var(--diff-add-bg)}.diff-line.del,.diff-count.del{color:var(--diff-del-fg);background:var(--diff-del-bg)}.diff-line.hunk{background:var(--secondary,#eee);color:var(--foreground,#202124)}.diff-legend{display:flex;gap:8px;flex-wrap:wrap;padding:7px 12px;font:12px system-ui}.diff-count{padding:3px 8px;border-radius:4px;font-weight:600}.diff{padding:8px 0}.diff.summary{padding:12px}.view-mode{padding:4px 8px;border:1px solid var(--border,#aaa);border-radius:4px;font-size:12px}
+      .pdf-reader-shell{display:flex;height:100%;overflow:hidden}
+      .pdf-reader-shell iframe{flex:1;min-width:0}
+      .pdf-folder{flex:0 0 clamp(128px,30%,224px);min-width:0;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--border,#ddd);background:var(--background,#fff)}
+      .pdf-folder header{padding:5px 7px;flex-wrap:nowrap}.pdf-folder header strong{white-space:nowrap}
+      .pdf-folder .folder-filter{min-width:0;margin:5px 7px}
+      .pdf-folder .list{min-height:0;overflow:auto;flex:1;padding:3px 5px}
+      .directory-row{display:flex;align-items:center;min-width:0;gap:3px}
+      .directory-row > button:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+      .directory-row .agcf-nav-reference{width:auto;flex:none;opacity:0;font-size:11px;padding:3px 5px}
+      .directory-row:is(:hover,:focus-within) .agcf-nav-reference{opacity:1}.directory-row [aria-current=true]{font-weight:600;background:var(--hover-background,#7772)}
+      @media(hover:none){.directory-row .agcf-nav-reference{opacity:1}}
       @media(prefers-color-scheme:dark){:host{--diff-add-bg:#163c27;--diff-del-bg:#4a2026;--diff-add-fg:#aff5b4;--diff-del-fg:#ffdcd7}}
       @media(forced-colors:active){.diff-line.add{border-left:3px solid LinkText}.diff-line.del{border-left:3px dashed CanvasText}}
       @media(max-width:640px){.split{grid-template-columns:1fr;grid-template-rows:35% 65%}.toolbar{gap:4px;padding:6px}header,.tools{padding:6px}.path{width:100%}.tools button{padding:5px}.grid td,.grid th{min-width:60px}}
@@ -53,32 +64,129 @@
     if(!open||!uri){say('当前页面没有原生文件入口，请进入对话后重试。');return;}
     try{open(uri);dialog.close();}catch(e){say(e.message);}
   }
-  function show(view,path){if(disposed)return;if(!embedded&&api.preparePanel&&document.querySelector('[data-testid="side-panel-new-tab-button"]')){void openNativePanel(view,path);return;}ensure();previousFocus=document.activeElement;pdfOnly=view==='pdf'||embedded&&/\/pdf\/?$/.test(location.pathname);pathInput.placeholder=pdfOnly?'选择 PDF 文件，或输入目录后选择 PDF':'输入本地文件或仓库绝对路径';mode=view==='pdf'?'file':view;modeInput.value=mode;if(!dialog.open){if(embedded)dialog.show();else dialog.showModal();}pathInput.value=path||'';void load(path);}
-  let launching=false,pendingLaunch=null;
-  async function openNativePanel(view,path){
-    if(view==='pdf')window.__agcfRequestedPdfPath=path;
-    if(launching){pendingLaunch={view,path};return;}launching=true;
-    const title='Core Fixes';
-    try{
-      const conversationId=(location.pathname.match(/\/c\/([^/]+)/)||[])[1]||'';
-      await api.preparePanel({mode:view,path,conversationId});
-      // Reuse only the tab with this exact title; PDF and Git are separate.
-      const existing=[...document.querySelectorAll('button,[role="tab"]')].find(node=>node.textContent.trim()===title && !node.matches('[role="menuitem"],[role="option"]') && !node.closest('[role="menu"],.ag-floating-files,[data-agcf-workbench]') && node.getBoundingClientRect().width>0);
-      if(existing){existing.click();dialog?.close();return;}
-      const plus=document.querySelector('[data-testid="side-panel-new-tab-button"]');
-      if(!plus)throw Error('请先打开右侧面板。');plus.click();
-      let found=false,requestedPlugins=false;
-      for(let i=0;i<30;i++){
-        const candidates=[...document.querySelectorAll('[role="menuitem"],[role="option"],button,a,[role="button"]')];
-        const entry=candidates.find(node=>node.matches('[data-testid="plugins-submenu-item"],[role="menuitem"],[role="option"]') && node.textContent.trim()===title && node.getBoundingClientRect().width>0 && !node.closest('.ag-floating-files,[data-agcf-workbench]'));
-        if(entry){entry.click();found=true;break;}
-        const plugins=candidates.find(node=>node.matches('[data-testid="new-tab-card-extensions"]') && node.getBoundingClientRect().width>0) || candidates.find(node=>node.matches('[role="menuitem"]') && ['Plugins','插件'].includes(node.textContent.trim()) && node.getBoundingClientRect().width>0 && !node.closest('.ag-floating-files,[data-agcf-workbench]'));
-        if(plugins&&!requestedPlugins){requestedPlugins=true;plugins.click();}
-        await new Promise(resolve=>setTimeout(resolve,100));
+  function showLocal(view,path){
+    if(disposed)return;
+    ensure();
+    previousFocus=document.activeElement;
+    pdfOnly=view==='pdf'||embedded&&/\/pdf\/?$/.test(location.pathname);
+    pathInput.placeholder=pdfOnly?'选择 PDF 文件，或输入目录后选择 PDF':'输入本地文件或仓库绝对路径';
+    mode=view==='pdf'?'file':view;
+    modeInput.value=mode;
+    if(!dialog.open){if(embedded)dialog.show();else dialog.showModal();}
+    pathInput.value=path||'';
+    void load(path);
+  }
+
+  function show(view,path,options){
+    if(!embedded&&api.preparePanel)return openNativePanel(view,path,options);
+    showLocal(view,path);
+  }
+
+  const nativeTitle='Core Fixes';
+  const seen=node=>{
+    const bounds=node.getBoundingClientRect();
+    return bounds.width>0&&bounds.height>0&&getComputedStyle(node).visibility==='visible';
+  };
+  const visible=selector=>[...document.querySelectorAll(selector)].find(seen);
+  const matchesTitle=node=>[node.title,node.getAttribute('aria-label'),node.textContent?.trim()].includes(nativeTitle);
+  const findNativeTab=()=>[...document.querySelectorAll('[data-testid="side-panel-tab-strip-scroller"] :is(button,[role="tab"]),[role="tab"]')]
+    .find(node=>seen(node)&&matchesTitle(node)&&!node.closest('[role="menu"],.ag-floating-files,[data-agcf-workbench]'));
+  const visibleReader=()=>[...document.querySelectorAll('iframe[src^="plugin://antigravity-core-fixes-panel--"]')].some(seen);
+  const pluginCardSelector='[data-testid="new-tab-card-extensions"]';
+  const plusSelector='[data-testid="side-panel-new-tab-button"]';
+
+  async function activateNativeTab(){
+    let startedAdd=false,askedCard,pickedEntry=false;
+    const deadline=Date.now()+4500;
+    while(!disposed&&Date.now()<deadline){
+      if(visibleReader())return;
+      const existing=findNativeTab();
+      if(existing){
+        existing.click();
+        return;
       }
-      if(!found)throw Error('插件标签未能自动打开，请重试或从工作台打开当前文件。');dialog?.close();
-    }catch(error){ensure();if(!dialog.open)dialog.show();pathInput.value=path||'';say(error.message);content.replaceChildren(el('p','插件标签暂时无法打开。可重试，或在临时窗口查看当前文件。'),button('重试打开插件标签',()=>void openNativePanel(view,path)),button('临时独立窗口',()=>{mode=view==='pdf'?'file':view;modeInput.value=mode;dialog.close();dialog.showModal();void load(path);}));}
-    finally{launching=false;if(pendingLaunch){const next=pendingLaunch;pendingLaunch=null;void openNativePanel(next.view,next.path);}}
+      const choices=[...document.querySelectorAll('[data-testid="plugins-submenu-item"],[role="menuitem"],[role="option"]')];
+      const entry=choices.find(node=>seen(node)&&matchesTitle(node)&&!node.closest('.ag-floating-files,[data-agcf-workbench]'));
+      if(entry&&!pickedEntry){
+        entry.click();
+        pickedEntry=true;
+      }else if(!pickedEntry){
+        const card=visible(pluginCardSelector)||choices.find(node=>seen(node)&&['Plugins','插件'].includes(node.textContent.trim()));
+        if(card){
+          if(card!==askedCard&&card.getAttribute('aria-expanded')!=='true'){
+            askedCard=card;
+            card.click();
+          }
+        }else if(!startedAdd){
+          const plus=visible(plusSelector);
+          if(!plus)throw Error('请先打开右侧面板，再试一次。');
+          startedAdd=true;
+          plus.click();
+        }
+      }
+      await new Promise(resolve=>setTimeout(resolve,75));
+    }
+    throw Error('暂时无法打开 Core Fixes 标签。');
+  }
+
+  let launchNotice,noticeTimer;
+  function clearLaunchNotice(){
+    clearTimeout(noticeTimer);
+    launchNotice?.remove();
+    launchNotice=null;
+  }
+
+  function showLaunchNotice(error,{view,path}){
+    clearLaunchNotice();
+    const notice=el('div',undefined,{'data-agcf-native-launch-notice':'','role':'status'});
+    notice.style.cssText='position:fixed;top:52px;right:14px;z-index:2147482000;max-width:min(470px,calc(100vw - 28px));display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 9px;border:1px solid var(--border,#ddd);border-radius:8px;background:var(--background,#fff);color:var(--foreground,#222);box-shadow:0 3px 12px #0002;font:12px system-ui';
+    const message=el('span',error?.message||'暂时无法打开 Core Fixes 标签。');
+    const retry=button('重试',()=>void openNativePanel(view,path));
+    const temporary=button('临时预览',()=>{clearLaunchNotice();showLocal(view,path);});
+    const close=button('关闭',clearLaunchNotice);
+    for(const control of [retry,temporary,close])control.style.cssText='padding:3px 5px;border:1px solid var(--border,#ddd);border-radius:4px;background:transparent;color:inherit;cursor:pointer';
+    notice.append(message,retry,temporary,close);
+    document.body.append(notice);
+    launchNotice=notice;
+    noticeTimer=setTimeout(clearLaunchNotice,10000);
+  }
+
+  let launchTask,activeLaunch,pendingLaunch;
+  function openNativePanel(view,path,{quiet=false}={}){
+    if(disposed)return Promise.resolve(false);
+    const conversationId=(location.pathname.match(/\/c\/([^/]+)/)||[])[1]||'';
+    const request={view,path,conversationId,quiet};
+    if(view==='pdf'||view==='workbench'&&/\.pdf$/i.test(path||''))window.__agcfRequestedPdfPath=path;
+    if(launchTask&&!activeLaunch)return launchTask.then(()=>openNativePanel(view,path,{quiet}));
+    if(launchTask){
+      const same=view===activeLaunch.view&&path===activeLaunch.path&&conversationId===activeLaunch.conversationId;
+      if(same&&!quiet)activeLaunch.quiet=false;
+      pendingLaunch=same?null:request;
+      return launchTask;
+    }
+    activeLaunch=request;
+    clearLaunchNotice();
+    launchTask=(async()=>{
+      let opened=false;
+      while(activeLaunch&&!disposed){
+        const current=activeLaunch;
+        try{
+          await api.preparePanel({mode:current.view,path:current.path,conversationId:current.conversationId});
+          await activateNativeTab();
+          if(disposed)return false;
+          if(dialog?.open)dialog.close();
+          clearLaunchNotice();
+          opened=true;
+        }catch(error){
+          opened=false;
+          if(!disposed&&!pendingLaunch&&!current.quiet)showLaunchNotice(error,current);
+        }
+        activeLaunch=pendingLaunch;
+        pendingLaunch=null;
+      }
+      return opened;
+    })().finally(()=>{launchTask=null;activeLaunch=null;pendingLaunch=null;});
+    return launchTask;
   }
   async function load(raw,remember=true){
     const pdf=content?.querySelector('iframe[data-pdf]')?.contentWindow?.__agcfPdf;
@@ -96,10 +204,12 @@
       if(pdfOnly&&!['directory','pdf'].includes(info.kind)){content.append(el('p','此标签用于 PDF 阅读与标注。请选择 PDF 文件，或输入目录浏览 PDF。'));say('请选择 PDF 文件。');return;}
       if(info.kind==='pdf'){
         if(!embedded){content.append(el('p','PDF 阅读与标注通过右侧插件标签提供。'),button('打开 PDF 标注标签',()=>openNativePanel('pdf',info.path)));return;}
-        const viewer=el('iframe',undefined,{'data-pdf':'',title:'PDF.js 阅读与标注',src:'/pdfjs/web/viewer.html?file=&localPath='+encodeURIComponent(info.path),style:'width:100%;height:100%;border:0;display:block',allow:'clipboard-write'});
+        const viewer=el('iframe',undefined,{'data-pdf':'',title:'PDF.js 阅读与标注',src:'/pdfjs/web/viewer.html?file=&localPath='+encodeURIComponent(info.path),style:'width:100%;height:100%;border:0;display:block',allow:'clipboard-write; fullscreen'});
         host.setAttribute('data-pdf-active','');window.__agcfLastPdfPath=info.path;void api.rememberPdf?.(info.path).catch(()=>{});
-        content.style.overflow='hidden';status.setAttribute('data-pdf','');status.title=info.path;content.append(viewer);say('PDF.js · '+info.name);
-        cleanup=()=>{host.removeAttribute('data-pdf-active');delete window.__agcfLastPdfPath;content.style.overflow='';status.removeAttribute('data-pdf');status.removeAttribute('title');viewer.remove();};return;
+        const readerShell=el('div',undefined,{class:'pdf-reader-shell'});
+        readerShell.append(viewer);
+        content.style.overflow='hidden';status.setAttribute('data-pdf','');status.title=info.path;content.append(readerShell);say('PDF.js · '+info.name);
+        cleanup=()=>{host.removeAttribute('data-pdf-active');delete window.__agcfLastPdfPath;content.style.overflow='';status.removeAttribute('data-pdf');status.removeAttribute('title');readerShell.remove();};return;
       }
       if(info.kind==='native'){content.append(el('p','Markdown 使用官方原生查看器，保留原生标注与评论。'),button('在原生标签中打开',()=>nativeOpen(info.path)));return;}
       if(info.kind==='image'){await imageView(info,token);return;}
@@ -112,15 +222,93 @@
       content.append(el('p','此文件为二进制或不支持的预览格式。可以使用原生查看，或定位到系统中打开。'));
     }catch(e){if(token===generation)fail(e,()=>load(path,false));}
   }
+  function parentFolder(path){
+    const parent=path.replace(/[/\\]+$/,'').replace(/[/\\][^/\\]*$/,'')||'/';
+    return /^[a-z]:$/i.test(parent)?parent+'\\':parent;
+  }
+
+  function directoryRow(item, activate) {
+    const row=el('div',undefined,{class:'directory-row'});
+    const open=button((item.isDirectory?'目录 · ':'')+item.name,activate);
+    open.title=item.path;
+    row.append(open);
+    window.__agcfBindNavigationReference?.(row,open,{path:item.path});
+    return row;
+  }
+
+  function togglePdfFolder(){
+    const shell=content?.querySelector('.pdf-reader-shell');
+    if(!shell)return;
+    if(shell.querySelector('.pdf-folder')){closePdfFolder();return;}
+    const aside=el('aside',undefined,{class:'pdf-folder','aria-label':'同目录文件'});
+    const list=el('div',undefined,{class:'list'});
+    const filter=el('input',undefined,{type:'search',class:'folder-filter','aria-label':'筛选文件',placeholder:'筛选文件'});
+    const header=el('header');
+    const up=button('↑',()=>void browse(parentFolder(folder)));
+    up.title='上一级目录';
+    const close=button('×',closePdfFolder);
+    close.setAttribute('aria-label','收起文件列表');
+    header.append(up,el('strong','同目录文件'),close);
+    aside.append(header,filter,list);
+    shell.prepend(aside);
+    shell.querySelector('iframe').contentDocument?.body?.setAttribute('data-folder-open','');
+    let folder,entries=[],revision=0;
+    const draw=()=>{
+      const query=filter.value.toLocaleLowerCase().trim();
+      const visible=entries.filter(entry=>entry.name.toLocaleLowerCase().includes(query));
+      list.replaceChildren();
+      if(!visible.length){list.append(el('p','没有匹配的 PDF 或目录'));return;}
+      let offset=0;
+      const append=()=>{
+        list.querySelector('[data-more]')?.remove();
+        const end=Math.min(visible.length,offset+100);
+        for(const item of visible.slice(offset,end)){
+          const row=directoryRow(item,()=>item.isDirectory?void browse(item.path):void load(item.path));
+          if(item.path===lastFile)row.firstElementChild.setAttribute('aria-current','true');
+          list.append(row);
+        }
+        offset=end;
+        if(offset<visible.length){
+          const more=button('继续显示',append);
+          more.setAttribute('data-more','');
+          list.append(more);
+        }
+      };
+      append();
+    };
+    async function browse(path){
+      const current=++revision;
+      up.disabled=true;
+      list.replaceChildren(el('p','正在读取…'));
+      try{
+        const data=await api.readDirEntries(path);
+        if(current!==revision||!aside.isConnected)return;
+        folder=path;
+        up.disabled=parentFolder(path)===path;
+        entries=data.filter(item=>item.isDirectory||/\.pdf$/i.test(item.name));
+        filter.value='';
+        draw();
+      }catch(error){if(current===revision&&aside.isConnected)list.replaceChildren(el('p',error.message));}
+    }
+    filter.oninput=draw;
+    void browse(parentFolder(lastFile));
+  }
+  function closePdfFolder(){
+    const shell=content?.querySelector('.pdf-reader-shell');
+    shell?.querySelector('.pdf-folder')?.remove();
+    shell?.querySelector('iframe')?.contentDocument?.body?.removeAttribute('data-folder-open');
+  }
+  window.__agcfTogglePdfFolder=togglePdfFolder;
+  window.__agcfClosePdfFolder=closePdfFolder;
+
   async function directoryView(path,token){
     const all=await api.readDirEntries(path);if(token!==generation)return;
     const entries=pdfOnly?all.filter(item=>item.isDirectory||/\.pdf$/i.test(item.name)):all;
     const controls=el('div',undefined,{class:'tools'});
-    const parent=path.replace(/[/\\]+$/,'').replace(/[/\\][^/\\]*$/,'')||'/';
-    controls.append(button('上级目录',()=>load(/^[a-z]:$/i.test(parent)?parent+'\\':parent)),button('后退',()=>{if(historyIndex>0){historyIndex--;load(history[historyIndex],false);}}),button('前进',()=>{if(historyIndex<history.length-1){historyIndex++;load(history[historyIndex],false);}}));
+    controls.append(button('上级目录',()=>load(parentFolder(path))),button('后退',()=>{if(historyIndex>0){historyIndex--;load(history[historyIndex],false);}}),button('前进',()=>{if(historyIndex<history.length-1){historyIndex++;load(history[historyIndex],false);}}));
     if(!pdfOnly)controls.append(button('此目录 Git 记录',()=>show('git',path)));
     const list=el('div',undefined,{class:'list'});let visible=entries,offset=0,more;
-    const append=()=>{more?.remove();const fragment=document.createDocumentFragment(),end=Math.min(visible.length,offset+100);for(;offset<end;offset++){const item=visible[offset];fragment.append(button(`${item.isDirectory?'目录 · ':pdfOnly?'PDF · ':''}${item.name}`,()=>load(item.path)));}list.append(fragment);if(offset<visible.length){more=button(`继续显示（剩余 ${visible.length-offset} 项）`,append);list.append(more);}};
+    const append=()=>{more?.remove();const fragment=document.createDocumentFragment(),end=Math.min(visible.length,offset+100);for(;offset<end;offset++){const item=visible[offset];fragment.append(directoryRow(item,()=>load(item.path)));}list.append(fragment);if(offset<visible.length){more=button(`继续显示（剩余 ${visible.length-offset} 项）`,append);list.append(more);}};
     const render=()=>{list.replaceChildren();offset=0;more=null;if(!visible.length)list.append(el('p',pdfOnly?'此目录没有匹配的 PDF，请更换目录或文件名。':'（空目录）'));else append();};
     if(pdfOnly){
       content.append(el('h2','选择 PDF 文件',{style:'font:600 16px system-ui;margin:14px 12px 0'}),el('p','当前打开的是目录。点击下方 PDF 即可阅读和标注。',{style:'margin:0;padding:8px 12px'}));
@@ -288,6 +476,9 @@
     branch.onchange=()=>{chosen=branch.value;skip=0;void commits();};filter.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();skip=0;void commits();}};
     tools.append(branch,filter,button('筛选',()=>{skip=0;void commits();}),button('工作区状态',()=>{statusNotice='';void status();}),button('未暂存差异',()=>working(false)),button('已暂存差异',()=>working(true)));split.append(list,detail);const wrap=el('div',undefined,{class:'fill'});wrap.append(tools,split);content.append(wrap);await commits();
   }
-  window.__agcfWorkbench=Object.freeze({openPdf:path=>show('pdf',path),openFile:path=>show(/\.pdf$/i.test(path||'')?'pdf':'file',path),openGit:path=>show('git',path),isOpen:()=>!!dialog?.open,getPath:()=>lastFile,isDirty:()=>!!content?.querySelector('iframe[data-pdf]')?.contentWindow?.__agcfPdf?.isDirty()});
-  window.__agcfWorkbenchCleanup=()=>{disposed=true;strip();dialog?.close();host?.remove();host=null;delete window.__agcfWorkbench;delete window.__agcfWorkbenchCleanup;};
+  window.__agcfWorkbench=Object.freeze({openWorkbench:path=>openNativePanel('workbench',path),openPdf:(path,options)=>show('pdf',path,options),openFile:path=>show(/\.pdf$/i.test(path||'')?'pdf':'file',path),openGit:path=>show('git',path),isOpen:()=>!!dialog?.open,getPath:()=>lastFile,isDirty:()=>{
+    const reader=content?.querySelector('iframe[data-pdf]')?.contentWindow;
+    return !!(reader?.__agcfPdf?.isDirty() || reader?.__agcfPdfHasCommentDraft?.());
+  }});
+  window.__agcfWorkbenchCleanup=()=>{disposed=true;clearLaunchNotice();strip();dialog?.close();host?.remove();host=null;delete window.__agcfWorkbench;delete window.__agcfWorkbenchCleanup;if(window.__agcfTogglePdfFolder===togglePdfFolder)delete window.__agcfTogglePdfFolder;if(window.__agcfClosePdfFolder===closePdfFolder)delete window.__agcfClosePdfFolder;};
 })();

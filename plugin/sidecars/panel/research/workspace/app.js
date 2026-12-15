@@ -38,7 +38,7 @@
       const raw = scopedStorage.getItem(LAYOUT_STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : {};
       return {
-        treeSide: parsed?.treeSide === 'left' ? 'left' : 'right',
+        treeSide: parsed?.treeSide === 'right' ? 'right' : 'left',
         treeWidth: Math.min(560, Math.max(170, Number(parsed?.treeWidth) || 260)),
         treeCollapsed: Boolean(parsed?.treeCollapsed),
         splitMode: VALID_SPLIT_MODES.includes(parsed?.splitMode) ? parsed.splitMode : 'none',
@@ -47,7 +47,7 @@
         tabWrap: Boolean(parsed?.tabWrap),
       };
     } catch {
-      return { treeSide: 'right', treeWidth: 260, treeCollapsed: false, splitMode: 'none', splitRatio: 50, splitRatioSub: 50, tabWrap: false };
+      return { treeSide: 'left', treeWidth: 260, treeCollapsed: false, splitMode: 'none', splitRatio: 50, splitRatioSub: 50, tabWrap: false };
     }
   }
 
@@ -648,6 +648,7 @@
     if (state.activePaneId === next) return;
     state.activePaneId = next;
     state.selectedPath = getActiveTab(next)?.path || '';
+    window.__agcfActiveDocumentChanged?.(state.selectedPath);
     syncTreeActiveHighlight();
     for (const pid of ALL_PANE_IDS) {
       paneDom[pid]?.pane?.classList.toggle('active-pane', visibleIds.includes(pid) && next === pid);
@@ -794,7 +795,7 @@
       });
       if (!item.isDir) {
         menuItems.push({
-          label: 'Open with Default App',
+          label: '用系统默认应用打开',
           onClick: async () => {
             try {
               await apiPostJson('/api/wf/open-default', { path: item.path });
@@ -1106,7 +1107,11 @@
   function closeBreadcrumbDropdown() {
     if (!el.bcDropdown) return;
     bcDropdownState.open = false;
-    bcDropdownState.anchorBtn?.classList?.remove('open');
+    bcDropdownState.anchorBtn?.classList.remove('open');
+    bcDropdownState.anchorBtn?.setAttribute('aria-expanded','false');
+    const stack=el.bcDropdown.parentElement;
+    stack?.classList.remove('has-folder-navigator');
+    stack?.querySelector('.wf-pdf-frame.active')?.contentDocument?.body?.removeAttribute('data-folder-open');
     bcDropdownState.anchorBtn = null;
     el.bcDropdown.style.display = 'none';
     el.bcDropdown.innerHTML = '';
@@ -1133,7 +1138,7 @@
       : bcDropdownState.entries;
 
     if (!filtered.length) {
-      listEl.innerHTML = `<div class="wf-bc-dd-empty">${q ? 'No matching items' : 'Empty directory'}</div>`;
+      listEl.innerHTML = `<div class="wf-bc-dd-empty">${q ? '没有匹配的文件' : '空目录'}</div>`;
       return;
     }
 
@@ -1172,9 +1177,15 @@
           : bcDropdownState.paneId;
         closeBreadcrumbDropdown();
         await openLocalPath(ent.path, { paneId: targetPane });
+        if(!splitOpen)openCurrentFolder(targetPane);
       });
 
-      frag.appendChild(btn);
+      const row=document.createElement('div');
+      row.className='agcf-navigation-row';
+      row.append(btn);
+      window.__agcfBindNavigationReference?.(row,btn,{path:ent.path});
+      if(isMatch)btn.setAttribute('aria-current','true');
+      frag.append(row);
     }
 
     listEl.innerHTML = '';
@@ -1188,10 +1199,12 @@
   async function loadBreadcrumbDir(dirPath, highlightPath = '') {
     if (!el.bcDropdown || !bcDropdownState.open || !dirPath) return;
     const listEl = el.bcDropdown.querySelector('.wf-bc-dd-list');
+    const request=(bcDropdownState.request||0)+1;
+    bcDropdownState.request=request;
     if (listEl) listEl.innerHTML = '<div class="wf-bc-dd-empty">正在加载…</div>';
     try {
       const data = await apiGetJson('/api/wf/breadcrumb-dir', { path: dirPath });
-      if (!bcDropdownState.open) return;
+      if (!bcDropdownState.open||bcDropdownState.request!==request) return;
       bcDropdownState.currentDir = data.path || dirPath;
       bcDropdownState.parentDir = data.parentPath || '';
       bcDropdownState.highlightPath = highlightPath || bcDropdownState.highlightPath;
@@ -1207,6 +1220,20 @@
     }
   }
 
+  function openCurrentFolder(paneId=state.activePaneId){
+    const pane=paneDom[paneId];
+    const path=panes[paneId]?.activeTabPath;
+    const trigger=pane?.subbarBreadcrumb?.querySelector('.is-file');
+    const segment=path&&parsePathSegments(path).at(-1);
+    if(trigger&&segment)void openBreadcrumbDropdown(trigger,paneId,segment);
+  }
+  window.__agcfOpenFolderNavigator=paneId=>openCurrentFolder(paneDom[paneId]?paneId:state.activePaneId);
+  window.__agcfCloseFolderNavigator=()=>{
+    const wasOpen=bcDropdownState.open;
+    if(wasOpen)closeBreadcrumbDropdown();
+    return wasOpen;
+  };
+
   async function openBreadcrumbDropdown(btnEl, paneId, seg) {
     if (!el.bcDropdown || !seg) return;
     const wasSameBtn = bcDropdownState.open && bcDropdownState.anchorBtn === btnEl;
@@ -1219,32 +1246,28 @@
     bcDropdownState.highlightPath = seg.fullPath;
     bcDropdownState.filterText = '';
     btnEl.classList.add('open');
+    btnEl.setAttribute('aria-expanded','true');
+    const stack=paneDom[paneId].docStage.parentElement;
+    stack.prepend(el.bcDropdown);
+    stack.classList.add('has-folder-navigator');
+    stack.querySelector('.wf-pdf-frame.active')?.contentDocument?.body?.setAttribute('data-folder-open','');
 
     el.bcDropdown.innerHTML = `
-      <div class="wf-bc-dd-hdr">
-        <button type="button" class="wf-bc-up-btn" title="Parent folder">↑</button>
-        <span class="wf-bc-dd-dir"></span>
-        <input type="text" class="wf-bc-dd-filter" placeholder="Filter..." autocomplete="off" />
+      <div class="wf-toc-hdr"><span class="wf-toc-title">同目录文件</span>
+        <button type="button" class="wf-icon-btn wf-toc-close-btn" aria-label="收起文件列表" title="收起文件列表">×</button>
       </div>
+      <div class="wf-bc-dd-hdr">
+        <button type="button" class="wf-bc-up-btn" title="上一级目录" aria-label="上一级目录">↑</button>
+        <span class="wf-bc-dd-dir"></span>
+      </div>
+      <input type="search" class="wf-bc-dd-filter" placeholder="筛选文件" aria-label="筛选文件" autocomplete="off" />
       <div class="wf-bc-dd-list"><div class="wf-bc-dd-empty">正在加载…</div></div>
     `;
     el.bcDropdown.style.display = 'flex';
-    el.bcDropdown.style.visibility = 'hidden';
-
-    const rect = btnEl.getBoundingClientRect();
-    const ddW = Math.min(340, Math.max(250, window.innerWidth - 20));
-    const maxH = Math.min(400, Math.max(180, window.innerHeight - rect.bottom - 14));
-    let left = rect.left;
-    if (left + ddW > window.innerWidth - 10) left = Math.max(10, window.innerWidth - ddW - 10);
-    let top = rect.bottom + 4;
-    if (maxH < 200 && rect.top > 240) {
-      top = Math.max(10, rect.top - Math.min(380, rect.top - 12));
-    }
-    el.bcDropdown.style.width = `${ddW}px`;
-    el.bcDropdown.style.maxHeight = `${Math.max(200, maxH)}px`;
-    el.bcDropdown.style.left = `${Math.round(left)}px`;
-    el.bcDropdown.style.top = `${Math.round(top)}px`;
-    el.bcDropdown.style.visibility = 'visible';
+    el.bcDropdown.querySelector('.wf-toc-close-btn').onclick=()=>{
+      closeBreadcrumbDropdown();
+      btnEl.focus({preventScroll:true});
+    };
 
     const upBtn = el.bcDropdown.querySelector('.wf-bc-up-btn');
     const filterInput = el.bcDropdown.querySelector('.wf-bc-dd-filter');
@@ -1446,6 +1469,8 @@
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('application/x-wf-tab', JSON.stringify(internalDrag));
           e.dataTransfer.setData('text/plain', tab.path);
+          if (!tab.isMemory) window.__agcfWriteReferenceDrag?.(e, { path: tab.path });
+          e.dataTransfer.effectAllowed = tab.isMemory ? 'move' : 'copyMove';
         }
         div.classList.add('dragging');
         setAllIframeShield(true);
@@ -1574,7 +1599,7 @@
         dom.subbarInfo.textContent = tab.relPath || tab.path;
         dom.subbarControls.innerHTML = tab.isMemory
           ? ''
-          : `<button type="button" class="wf-btn" data-wf-el="err-default">Open with Default App</button>`;
+          : `<button type="button" class="wf-btn" data-wf-el="err-default">用系统默认应用打开</button>`;
         dom.subbarControls.querySelector('[data-wf-el="err-default"]')?.addEventListener('click', () => ctx.openDefault(tab.path));
       }
     }
@@ -1844,7 +1869,9 @@
 
   window.addEventListener('blur',()=>setTimeout(()=>{const frame=document.activeElement;if(frame?.tagName==='IFRAME'){const pane=frame.closest('.wf-pane');const pid=ALL_PANE_IDS.find(id=>paneDom[id]?.pane===pane);if(pid)setActivePane(pid);}},0));
   window.__agcfResearchReady=false;
-  window.__agcfOpenResearchFile=(path,line=0,paneId=state.activePaneId)=>openLocalPath(path+(line?'#L'+line:''),{paneId});
+  window.__agcfWorkbenchNotice=showToast;
+  window.__agcfOpenResearchFile=(path,line=0,paneId=state.activePaneId,{nativeHandoff=false}={})=>
+    openLocalPath(nativeHandoff?path:path+(line?'#L'+line:''),{paneId,nativeHandoff,line});
 
   function closeTab(filePath, paneId = 'a', {requireClean = false} = {}) {
     const pid = normalizePaneId(paneId);
@@ -2538,12 +2565,8 @@
         if (e.dataTransfer) {
           e.dataTransfer.effectAllowed = 'copyMove';
           if(!isDir)e.dataTransfer.setData('application/x-wf-tree-file', path);
-          const normalized=path.replace(/\\/g,'/');
-          const uri=/^[A-Za-z]:\//.test(normalized)?'file:///'+normalized.split('/').map((part,index)=>index?encodeURIComponent(part):part).join('/'):normalized.startsWith('//')?'file:'+normalized.split('/').map(encodeURIComponent).join('/'):'file://'+normalized.split('/').map(encodeURIComponent).join('/');
-          e.dataTransfer.setData('application/context-scope-item-cider',JSON.stringify({file:{absoluteUri:uri}}));
-          e.dataTransfer.setData('ResourceURLs',JSON.stringify([uri]));
-          e.dataTransfer.setData('text/uri-list',uri);
-          e.dataTransfer.setData('text/plain',uri);
+          window.__agcfWriteReferenceDrag?.(e,{path});
+          e.dataTransfer.effectAllowed='copyMove';
         }
         setAllIframeShield(true);
       });
@@ -2988,17 +3011,27 @@
   }
 
   // Quick-Open & External Open
-  async function openLocalPath(rawPath, { silentToast = false, paneId = null } = {}) {
-    const trimmed = String(rawPath || '').trim();
-    if (!trimmed) return false;
+  async function openLocalPath(rawPath, { silentToast = false, paneId = null, nativeHandoff = false, line = 0 } = {}) {
+    const path = nativeHandoff ? rawPath : String(rawPath || '').trim();
+    if (!path) return false;
     try {
       const res = await apiPostJson('/api/wf/open-local', {
-        path: trimmed,
+        path,
+        nativeHandoff,
+        line,
         workspaceUris: state.workspaceUris,
       });
       if (res?.file) {
         closeQuickPopover();
-        await openFileTab({ ...res.file, targetLine: Number(res.line || 0) || 0 }, { paneId });
+        const targetPane = nativeHandoff
+          ? getVisiblePaneIds().find(id => panes[id].openTabs.some(tab => normKey(tab.path) === normKey(res.file.path)))
+          : null;
+        const existing = targetPane && panes[targetPane];
+        if (!res.line && existing && normKey(existing.activeTabPath) === normKey(res.file.path) && existing.documentLoad?.status !== 'error') {
+          setActivePane(targetPane);
+        } else {
+          await openFileTab({ ...res.file, targetLine: Number(res.line || 0) || 0 }, { paneId: targetPane || paneId });
+        }
         if (!silentToast) {
           showToast(res.healedFrom ? `Path healed · ${res.file.name}` : `Opened · ${res.file.name}`);
         }
@@ -3122,17 +3155,34 @@
   }
 
   // Universal Drag-and-Drop, Smart Stem Resolver & Ctrl+V Quick Open
-  let dragDepth = 0;
-  function setDropOverlay(show) {
-    if (el.dropOverlay) el.dropOverlay.style.display = show ? 'flex' : 'none';
-    for (const pid of ALL_PANE_IDS) {
-      const dom = paneDom[pid];
-      if (dom?.docStage) {
-        dom.docStage.querySelectorAll('.wf-html-iframe').forEach((ifr) => {
-          ifr.style.pointerEvents = show ? 'none' : '';
-        });
-      }
-      if (!show) dom?.pane?.classList.remove('drop-target');
+  const fileDropTypes = new Set([
+    'files', 'resourceurls', 'codefiles', 'text/uri-list', 'application/vnd.code.uri-list',
+    'text/x-moz-url', 'application/context-scope-item-cider', 'application/x-agcf-navigation-reference',
+  ]);
+  let dropIndicatorTimer;
+  function showDropFeedback(transfer) {
+    const types = Array.from(transfer.types, type => type.toLowerCase());
+    if (!types.some(type => fileDropTypes.has(type))) return;
+    clearTimeout(dropIndicatorTimer);
+    el.dropOverlay.hidden = false;
+    document.body.classList.add('wf-file-drop-active');
+    // Drag events may stop at a webview boundary without a matching dragleave.
+    dropIndicatorTimer = setTimeout(clearDropFeedback, 850);
+  }
+
+  function clearDropFeedback() {
+    clearTimeout(dropIndicatorTimer);
+    if (el.dropOverlay.hidden) return;
+    el.dropOverlay.hidden = true;
+    document.body.classList.remove('wf-file-drop-active');
+    for (const pid of ALL_PANE_IDS) paneDom[pid]?.pane?.classList.remove('drop-target');
+  }
+
+  function cancelFileDrag() {
+    clearDropFeedback();
+    if (internalDrag) {
+      internalDrag = null;
+      clearInternalDragVisuals();
     }
   }
 
@@ -3639,8 +3689,7 @@
     if (!e.dataTransfer) return;
     e.preventDefault();
     if (internalDrag) return;
-    dragDepth += 1;
-    setDropOverlay(true);
+    showDropFeedback(e.dataTransfer);
   });
   document.addEventListener('dragover', (e) => {
     if (!e.dataTransfer) return;
@@ -3667,22 +3716,23 @@
       }
       return;
     }
+    showDropFeedback(e.dataTransfer);
     e.dataTransfer.dropEffect = 'copy';
-    if (layoutPrefs.splitMode !== 'none') {
+    if (!el.dropOverlay.hidden && layoutPrefs.splitMode !== 'none') {
       const dp = detectDropPaneFromEvent(e);
       for (const pid of visibleIds) {
         setPaneDropVisual(pid, dp === pid ? 'drop-target' : '', dp === pid ? '在此窗格打开' : '');
       }
     }
   });
-  document.addEventListener('dragleave', () => {
-    if (internalDrag) return;
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) setDropOverlay(false);
+  document.addEventListener('dragleave', (e) => {
+    if (el.dropOverlay.hidden || e.relatedTarget instanceof Node && document.body.contains(e.relatedTarget)) return;
+    clearTimeout(dropIndicatorTimer);
+    dropIndicatorTimer = setTimeout(clearDropFeedback, 70);
   });
   document.addEventListener('drop', async (e) => {
     e.preventDefault();
-    dragDepth = 0;
+    clearDropFeedback();
     if (internalDrag) {
       const drag = internalDrag;
       const splitIntent = detectEdgeSplitIntent(e, drag);
@@ -3754,29 +3804,25 @@
       return;
     }
     const dropPane = detectDropPaneFromEvent(e);
-    setDropOverlay(false);
     clearInternalDragVisuals();
     if (!e.dataTransfer) return;
     await handleDropPayload(dataTransferToPayload(e.dataTransfer), dropPane);
   });
-  document.addEventListener('dragend', () => {
-    if (internalDrag) {
-      internalDrag = null;
-      clearInternalDragVisuals();
-    } else {
-      setAllIframeShield(false);
-    }
+  document.addEventListener('dragend', cancelFileDrag, true);
+  document.addEventListener('pointerdown', cancelFileDrag, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') cancelFileDrag();
+  }, true);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelFileDrag();
   });
-  window.addEventListener('blur', () => {
-    if (internalDrag) {
-      internalDrag = null;
-      clearInternalDragVisuals();
-    }
-  });
+  window.addEventListener('blur', cancelFileDrag);
+  window.addEventListener('pagehide', cancelFileDrag, { once: true });
 
   window.addEventListener('message', (e) => {
     if (e.origin !== window.location.origin) return;
     if (e.data?.type === 'wf-embedded-drop' && e.data.payload) {
+      clearDropFeedback();
       let targetPane = null;
       if (layoutPrefs.splitMode !== 'none' && e.source) {
         for (const pid of getVisiblePaneIds()) {
@@ -4162,15 +4208,24 @@
     return { text, metaLabel: `${fileName}${lineTag}` };
   }
 
-  async function dispatchQuoteToChat(formattedText, { preserveClipboard = false, metaLabel = '', trailingNewline = true } = {}) {
+  async function dispatchQuoteToChat(formattedText, { preserveClipboard = false, metaLabel = '', trailingNewline = true, showDelivery = false } = {}) {
     if (!formattedText && !preserveClipboard) return;
     const outText = (!preserveClipboard && formattedText && trailingNewline)
       ? `${formattedText.replace(/\n+$/, '')}\n`
       : (formattedText || '');
+    const payload = { text: outText };
     try {
-      await window.__agcfSendToAgent({text:outText});
+      await window.__agcfSendToAgent(payload);
       showToast('已放入主 Agent 输入框');
-    }catch(error){showToast(error.message||'引用未送达，请重试。');throw error;}
+    } catch (error) {
+      const message = error.message || '引用未送达，请重试。';
+      if (showDelivery && window.__agcfDeliveryNotice) {
+        window.__agcfDeliveryNotice(message, payload, true);
+        return;
+      }
+      showToast(message);
+      throw error;
+    }
   }
 
   function renderQuoteTray() {
@@ -4209,8 +4264,9 @@
     const margin = 10;
     let top = anchorRect.bottom + 8;
     if (top + pillH > window.innerHeight - margin) {
-      top = Math.max(40, anchorRect.top - pillH - 8);
+      top = anchorRect.top - pillH - 8;
     }
+    top = Math.max(margin, Math.min(window.innerHeight - pillH - margin, top));
     let left = anchorRect.left + (anchorRect.width - pillW) / 2;
     left = Math.max(margin, Math.min(window.innerWidth - pillW - margin, left));
     el.selectionPill.style.left = `${Math.round(left)}px`;
@@ -4264,7 +4320,63 @@
     return { startLine: Math.min(...valid), endLine: Math.max(...valid) };
   }
 
-  function captureActiveDocSelection() {
+  function visibleSelectionRect(rect, boundary) {
+    const left = Math.max(0, boundary.left, rect.left);
+    const right = Math.min(window.innerWidth, boundary.right, rect.right);
+    const top = Math.max(0, boundary.top, rect.top);
+    const bottom = Math.min(window.innerHeight, boundary.bottom, rect.bottom);
+    if (right < left || bottom <= top) return null;
+    return { left, right, top, bottom, width: right - left, height: bottom - top };
+  }
+
+  function textareaSelectionRect(editor, start, end, pointer) {
+    const rect = editor.getBoundingClientRect();
+    const style = getComputedStyle(editor);
+    const lineHeight = parseFloat(style.lineHeight) || 20;
+    const viewport = {
+      left: rect.left + editor.clientLeft,
+      top: rect.top + editor.clientTop,
+      right: rect.left + editor.clientLeft + editor.clientWidth,
+      bottom: rect.top + editor.clientTop + editor.clientHeight,
+    };
+    if (pointer && pointer.x >= viewport.left && pointer.x <= viewport.right &&
+        pointer.y >= viewport.top && pointer.y <= viewport.bottom) {
+      return visibleSelectionRect({
+        left: pointer.x, right: pointer.x, top: pointer.y - lineHeight / 2,
+        bottom: pointer.y + lineHeight / 2,
+      }, viewport);
+    }
+
+    // A textarea selection has offsets but no DOM Range. Measure the selected
+    // endpoint in a hidden box with the same wrapping and scroll position.
+    const mirror = document.createElement('div');
+    Object.assign(mirror.style, {
+      position: 'fixed', visibility: 'hidden', pointerEvents: 'none',
+      left: `${viewport.left - editor.scrollLeft}px`,
+      top: `${viewport.top - editor.scrollTop}px`,
+      width: `${editor.clientWidth}px`, boxSizing: 'border-box', padding: style.padding,
+      font: style.font, letterSpacing: style.letterSpacing, lineHeight: style.lineHeight,
+      tabSize: style.tabSize, direction: style.direction, textAlign: style.textAlign,
+      whiteSpace: editor.wrap === 'off' ? 'pre' : 'pre-wrap',
+      overflowWrap: editor.wrap === 'off' ? 'normal' : 'break-word',
+    });
+    const content = document.createTextNode(editor.value);
+    mirror.append(content);
+    document.body.append(mirror);
+    try {
+      const backward = editor.selectionDirection === 'backward';
+      const offset = backward ? start : end - 1;
+      const range = document.createRange();
+      range.setStart(content, offset);
+      range.setEnd(content, offset + 1);
+      const endpoint = range.getBoundingClientRect();
+      return visibleSelectionRect(endpoint, viewport);
+    } finally {
+      mirror.remove();
+    }
+  }
+
+  function captureActiveDocSelection(pointer) {
     // 1. Check inline editor textarea selection first
     const activeEl = document.activeElement;
     if (activeEl && activeEl.tagName === 'TEXTAREA' && activeEl.classList.contains('wf-editor')) {
@@ -4279,7 +4391,6 @@
           if (tab) {
             const startLine = activeEl.value.slice(0, sStart).split(/\r?\n/).length;
             const endLine = activeEl.value.slice(0, sEnd).split(/\r?\n/).length;
-            const rect = activeEl.getBoundingClientRect();
             return {
               source: 'doc',
               paneId: pid,
@@ -4288,14 +4399,7 @@
               startLine,
               endLine,
               selectedText,
-              anchorRect: {
-                left: rect.left + Math.min(220, rect.width * 0.25),
-                right: rect.left + Math.min(340, rect.width * 0.45),
-                top: rect.top + 36,
-                bottom: rect.top + 60,
-                width: 120,
-                height: 24,
-              },
+              anchorRect: textareaSelectionRect(activeEl, sStart, sEnd, pointer),
             };
           }
         }
@@ -4337,9 +4441,14 @@
 
     if (!selectedText) return null;
     if (selectedText.length > 1400) selectedText = `${selectedText.slice(0, 1400)}…`;
-    const clientRects = Array.from(range.getClientRects()).filter((r) => r && r.width > 1 && r.height > 1);
-    const anchorRect = clientRects[clientRects.length - 1] || range.getBoundingClientRect();
-    if (!anchorRect || (anchorRect.width <= 0 && anchorRect.height <= 0)) return null;
+    const scrollArea = codeWrap || documentBody || paneEl;
+    const boundary = scrollArea.getBoundingClientRect();
+    const clientRects = Array.from(range.getClientRects())
+      .filter(rect => rect.width > 1 && rect.height > 1)
+      .map(rect => visibleSelectionRect(rect, boundary))
+      .filter(Boolean);
+    const backward = sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset;
+    const anchorRect = backward ? clientRects[0] : clientRects.at(-1);
 
     return {
       source: 'doc',
@@ -4367,7 +4476,7 @@
       showToast(`已暂存引用与附注，可在下方查看内容（${state.quoteQueue.length} 条）`);
       return;
     }
-    await dispatchQuoteToChat(formatted.text, { preserveClipboard: false, metaLabel: formatted.metaLabel });
+    await dispatchQuoteToChat(formatted.text, { showDelivery: true });
   }
 
   window.addEventListener('message', (e) => {
@@ -4408,7 +4517,9 @@
   el.selAskBtn?.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    void window.__agcfAskCurrentFile?.().catch(error => showToast(error.message));
+    const payload=window.__agcfCurrentDocument?.();
+    hideDocSelectionPill();
+    void window.__agcfAskCurrentFile?.(payload,el.selAskBtn).catch(error => showToast(error.message));
   });
   el.selQuoteBtn?.addEventListener('click', (e) => {
     e.preventDefault();
@@ -4439,48 +4550,58 @@
   });
   renderQuoteTray();
 
+  let selectionFrame = 0;
+  let selectingWithPointer = false;
+  function scheduleDocSelection(pointer) {
+    cancelAnimationFrame(selectionFrame);
+    selectionFrame = requestAnimationFrame(() => {
+      selectionFrame = 0;
+      const captured = captureActiveDocSelection(pointer);
+      if (captured?.anchorRect) {
+        state.activeDocSelection = captured;
+        showDocSelectionPill(captured.anchorRect);
+      } else if (state.activeDocSelection?.source !== 'html') {
+        hideDocSelectionPill();
+      }
+    });
+  }
+
   el.workbench?.addEventListener('pointerdown', (e) => {
     suppressExternalSelectionPopover(900);
     if (!e.target?.closest?.('#wf-selection-pill')) {
+      selectingWithPointer = e.button === 0;
+      cancelAnimationFrame(selectionFrame);
       hideDocSelectionPill();
     }
   }, true);
 
   document.addEventListener('mouseup', (e) => {
+    selectingWithPointer = false;
     if (e.target?.closest?.('#wf-selection-pill, #wf-quote-tray, #wf-ctx-menu, #wf-quick-popover, .wf-tabbar, .wf-subbar, .wf-tree-pane')) {
       return;
     }
     suppressExternalSelectionPopover(1200, { force: true });
-    setTimeout(() => {
-      const captured = captureActiveDocSelection();
-      if (captured) {
-        state.activeDocSelection = captured;
-        showDocSelectionPill(captured.anchorRect);
-      } else {
-        hideDocSelectionPill();
-      }
-    }, 15);
+    scheduleDocSelection({ x: e.clientX, y: e.clientY });
   });
 
   document.addEventListener('selectionchange', () => {
+    if (selectingWithPointer) return;
     const activeEl = document.activeElement;
     if (activeEl && activeEl.tagName === 'TEXTAREA' && activeEl.classList.contains('wf-editor')) {
       return;
     }
-    const sel = window.getSelection ? window.getSelection() : null;
-    if (!sel || sel.isCollapsed || !sel.toString().trim()) {
-      hideDocSelectionPill();
-      return;
-    }
-    requestAnimationFrame(() => {
-      const captured = captureActiveDocSelection();
-      if (!captured) return;
-      state.activeDocSelection = captured;
-      showDocSelectionPill(captured.anchorRect);
-    });
+    if (!selectionFrame) scheduleDocSelection();
   });
 
+  document.addEventListener('select', event => {
+    if (!selectingWithPointer && !selectionFrame && event.target.matches?.('.wf-editor')) scheduleDocSelection();
+  });
+  window.addEventListener('pointercancel', () => { selectingWithPointer = false; });
+  window.addEventListener('blur', () => { selectingWithPointer = false; });
+
   document.addEventListener('scroll', () => {
+    cancelAnimationFrame(selectionFrame);
+    selectionFrame = 0;
     if (el.selectionPill && el.selectionPill.style.display !== 'none') {
       hideDocSelectionPill();
     }
@@ -4976,14 +5097,6 @@
       closeContextMenu();
     }
     if (
-      el.bcDropdown &&
-      el.bcDropdown.style.display !== 'none' &&
-      !el.bcDropdown.contains(target) &&
-      !target?.closest?.('.wf-bc-seg')
-    ) {
-      closeBreadcrumbDropdown();
-    }
-    if (
       el.morePopover &&
       el.morePopover.style.display !== 'none' &&
       !el.morePopover.contains(target) &&
@@ -5019,14 +5132,6 @@
 
   document.addEventListener('click', (e) => {
     if (el.ctxMenu && !el.ctxMenu.contains(e.target)) closeContextMenu();
-    if (
-      el.bcDropdown &&
-      el.bcDropdown.style.display !== 'none' &&
-      !el.bcDropdown.contains(e.target) &&
-      !e.target?.closest?.('.wf-bc-seg')
-    ) {
-      closeBreadcrumbDropdown();
-    }
     if (
       el.morePopover &&
       el.morePopover.style.display !== 'none' &&

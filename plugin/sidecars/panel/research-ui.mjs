@@ -43,7 +43,7 @@ export async function registerResearch(app, Response) {
     );
     html = html.replace(
       '<script src="/preload.js"></script>',
-      '<script src="/preload.js"></script><script src="/research-client.js"></script><script src="/bootstrap.js"></script><script src="/native-window-client.js" defer></script><script src="/core/preview_helpers.js"></script><script src="/core/office_router.js"></script><script src="/workbench-adapter.js" defer></script>',
+      '<script src="/preload.js"></script><script src="/research-client.js"></script><script src="/bootstrap.js"></script><script src="/native-window-client.js" defer></script><script src="/core/preview_helpers.js"></script><script src="/core/office_router.js"></script><script src="/workbench-adapter.js?v=20261215_1" defer></script>',
     );
     return html;
   });

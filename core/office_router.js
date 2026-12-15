@@ -153,9 +153,11 @@
 
 
   function getActiveFilePath() {
+    const visible = selector => [...document.querySelectorAll(selector)].find(node =>
+      node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
     // Tier 0: React Fiber on .jetski-pdf-viewer-host (authoritative for native PDF)
     try {
-      const pdfHost = document.querySelector('.jetski-pdf-viewer-host');
+      const pdfHost = visible('.jetski-pdf-viewer-host');
       if (pdfHost) {
         for (const k in pdfHost) {
           if (k.startsWith('__reactFiber$')) {
@@ -179,7 +181,7 @@
 
     // Tier 1: React Fiber on breadcrumbs navigation (authoritative in Workspace mode)
     try {
-      const nav = document.querySelector('nav[aria-label="File path breadcrumbs"]');
+      const nav = visible('nav[aria-label="File path breadcrumbs"]');
       if (nav) {
         for (const k in nav) {
           if (k.startsWith('__reactFiber$')) {
@@ -198,7 +200,7 @@
 
     // Tier 2: React Fiber on file viewer region
     try {
-      const region = document.querySelector('[role="region"][aria-label="File Viewer"]');
+      const region = visible('[role="region"][aria-label="File Viewer"]');
       if (region) {
         for (const k in region) {
           if (k.startsWith('__reactFiber$')) {
@@ -937,17 +939,22 @@
 
       const count = viewer.getSlideCount();
       host.querySelector('#pptx-total').innerText = count;
-
-      host.querySelector('#pptx-prev').onclick = async () => {
-        await viewer.previousSlide();
-        await renderZoom(zoom);
-        host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
+      const notifySlide=()=>{
+        const index=viewer.getCurrentSlideIndex();
+        host.querySelector('#pptx-curr').innerText=index+1;
+        host.dispatchEvent(new CustomEvent('agcf-slide-changed',{detail:{index}}));
       };
-      host.querySelector('#pptx-next').onclick = async () => {
-        await viewer.nextSlide();
+      const moveSlide=async move=>{
+        await move();
         await renderZoom(zoom);
-        host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
+        notifySlide();
       };
+      host.__agcfSlides={
+        count,
+        jump:index=>moveSlide(()=>viewer.goToSlide(index)),
+      };
+      host.querySelector('#pptx-prev').onclick=()=>moveSlide(()=>viewer.previousSlide());
+      host.querySelector('#pptx-next').onclick=()=>moveSlide(()=>viewer.nextSlide());
       host.querySelector('#pptx-zoom-in').onclick = () => renderZoom(zoom * 1.25);
       host.querySelector('#pptx-zoom-out').onclick = () => renderZoom(zoom / 1.25);
       host.querySelector('#pptx-zoom-fit').onclick = () => { measureFit(); renderZoom(1); };
@@ -975,13 +982,9 @@
         } else if (e.key === '0') {
           e.preventDefault(); measureFit(); renderZoom(1);
         } else if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
-          await viewer.nextSlide();
-          await renderZoom(zoom);
-          host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
+          await moveSlide(()=>viewer.nextSlide());
         } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-          await viewer.previousSlide();
-          await renderZoom(zoom);
-          host.querySelector('#pptx-curr').innerText = viewer.getCurrentSlideIndex() + 1;
+          await moveSlide(()=>viewer.previousSlide());
         }
       };
       window.addEventListener('keydown', handleKeyDown);

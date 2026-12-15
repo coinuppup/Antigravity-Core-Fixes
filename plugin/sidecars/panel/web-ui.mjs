@@ -10,7 +10,8 @@ import {dispatch} from './files.mjs';
 import {gitWrite} from './git-reader.mjs';
 import {localFilePath} from './preview-files.mjs';
 import {registerPdfViewer} from './pdf-viewer.mjs';
-const panelMode=value=>['git','pdf'].includes(value)?value:'file';
+import {rememberNativeTextPath} from './research/workspace/main.mjs';
+const panelMode=value=>['git','pdf','workbench'].includes(value)?value:'file';
 const contexts=new Map(),latestContexts=new Map();
 let revision=0;
 const assets=new Set(['xlsx.full.min.js','jszip.min.js','docx-preview.min.js','PptxViewJS.min.js','chart.umd.min.js']);
@@ -18,7 +19,9 @@ const methods=new Set(['inspectFile','gitRead','readDirEntries','readFileText','
 export function preparePanel(input={}){
   const mode=panelMode(input.mode);
   const id=typeof input.conversationId==='string'?input.conversationId:'';
-  const key=id+':'+mode, value={mode,path:localFilePath(input.path),created:Date.now(),revision:++revision};
+  const path=mode==='workbench'&&input.path==null?'':localFilePath(input.path);
+  if(path && (mode==='file'||mode==='workbench'))rememberNativeTextPath(id,path);
+  const key=id+':'+mode, value={mode,path,created:Date.now(),revision:++revision};
   contexts.delete(key);contexts.set(key,value);latestContexts.set(id,value);while(latestContexts.size>64)latestContexts.delete(latestContexts.keys().next().value);while(contexts.size>64)contexts.delete(contexts.keys().next().value);
   return {ready:true};
 }
@@ -75,7 +78,14 @@ export const startSource=String.raw`(async()=>{
     await visible;
     const route=location.pathname.replace(/\/+$/,'');let mode=route.endsWith('/git')?'git':route.endsWith('/pdf')?'pdf':'file';const unified=route==='';
     async function context(){const response=await window.sidecar.fetch('/rpc',{method:'POST',body:JSON.stringify({method:unified?'latestContext':'context',mode,conversationId:window.sidecar.conversationId||''})});if(!response.ok)throw Error('上下文读取失败');return (await response.json()).value;}
-    const initial=await context();if(unified&&(!initial||Date.now()-initial.created>15000)&&!new URL(location.href).searchParams.has('path')){location.replace('/workbench'+location.search);return;}if(unified&&initial)mode=initial.mode;let revision=initial?.revision||0;
+    const initial=await context();
+    const enterWorkbench=()=>location.replace('/workbench'+location.search);
+    if(unified && (initial?.mode==='workbench' ||
+      ((!initial||Date.now()-initial.created>15000)&&!new URL(location.href).searchParams.has('path')))){
+      enterWorkbench();return;
+    }
+    if(unified&&initial)mode=initial.mode;
+    let revision=initial?.revision||0;
     const query=new URL(location.href).searchParams;
     let path=query.get('path')||initial?.path;
     if(!path){const uris=await Promise.race([window.sidecar.getWorkspaceUris(),new Promise(resolve=>setTimeout(()=>resolve([]),1500))]);path=uris?.[0];}
@@ -83,7 +93,30 @@ export const startSource=String.raw`(async()=>{
     document.getElementById('loading')?.remove();
     const open=path=>{window.__agcfSetSection?.(mode);if(mode==='git')window.__agcfWorkbench.openGit(path);else if(mode==='pdf')window.__agcfWorkbench.openPdf(path);else window.__agcfWorkbench.openFile(path);};open(path);if(location.pathname==='/settings')window.__agcfSetSection?.('settings');
     let checking=false;
-    const timer=setInterval(async()=>{if(!active||document.hidden||checking)return;checking=true;try{const latest=await context();if(latest&&latest.revision!==revision){revision=latest.revision;if(unified)mode=latest.mode;document.getElementById('agcf-settings')?.setAttribute('hidden','');if(mode!=='pdf'||window.__agcfLastPdfPath!==latest.path)open(latest.path);}}catch{}finally{checking=false;}},1500);
+    const timer=setInterval(async()=>{
+      if(!active||document.hidden||checking)return;
+      checking=true;
+      try{
+        const latest=await context();
+        if(!latest||latest.revision===revision)return;
+        if(unified&&latest.mode==='workbench'){
+          if(window.__agcfWorkbench.isDirty()){
+            const nav=document.getElementById('agcf-shell');
+            if(nav&&!document.getElementById('agcf-handoff-wait')){
+              const status=document.createElement('span');
+              status.id='agcf-handoff-wait';status.setAttribute('role','status');
+              status.textContent='先保存当前 PDF 的标注，即可打开工作台。';nav.append(status);
+            }
+            return;
+          }
+          enterWorkbench();return;
+        }
+        document.getElementById('agcf-handoff-wait')?.remove();
+        revision=latest.revision;if(unified)mode=latest.mode;
+        document.getElementById('agcf-settings')?.setAttribute('hidden','');
+        if(mode!=='pdf'||window.__agcfLastPdfPath!==latest.path)open(latest.path);
+      }catch{}finally{checking=false;}
+    },600);
     window.addEventListener('pagehide',()=>{clearInterval(timer);observer.disconnect();window.__agcfWorkbenchCleanup?.();},{once:true});
   }catch(error){document.getElementById('loading').textContent='无法加载：'+error.message+'。请关闭并重新打开此标签。';}
 })();`;

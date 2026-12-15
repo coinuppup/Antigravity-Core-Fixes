@@ -7,6 +7,10 @@
   const paneEl = document.getElementById('ai-chat-pane');
   if (!paneEl || !toggleBtn) return;
   const inPdfReader = typeof window.__agcfPdfPaneChanged === 'function';
+  const inDocumentReader = Boolean(window.appState?.isGeneric);
+  const inReaderPanel = inPdfReader || inDocumentReader;
+  const documentDrafts = new Map();
+  let documentDraftText = '';
 
   const esc = (s) =>
     String(s ?? '')
@@ -429,6 +433,24 @@
     const prevPdf = aiState.pdfPath;
     const switchedPdf = clean !== prevPdf;
     const reqSeq = ++aiState.historyReqSeq;
+    if (inDocumentReader && switchedPdf) {
+      const input = paneEl.querySelector('[data-ai-el="input"]');
+      if (prevPdf) {
+        const text = input?.value ?? documentDraftText;
+        const attachments = aiState.draftAttachments;
+        if (text || attachments.length) documentDrafts.set(prevPdf, { text, attachments });
+        else documentDrafts.delete(prevPdf);
+      }
+      const draft = documentDrafts.get(clean);
+      documentDraftText = draft?.text || '';
+      if (input) input.value = documentDraftText;
+      aiState.draftAttachments = draft?.attachments || [];
+      aiState.store = null;
+      aiState.totalPages = 0;
+      aiState.parseStatus = null;
+      aiState.pdfChanged = false;
+      aiState.pendingChatQuote = null;
+    }
     aiState.pdfPath = clean;
     aiState.pdfChangedDismissed = false;
     stopMineruStatusPolling();
@@ -436,6 +458,7 @@
       stopJobPolling();
       aiState.activeJob = null;
       aiState.editingMsgId = '';
+      if (inDocumentReader && aiState.open && clean) renderPane();
     }
     if (!clean) {
       aiState.store = null;
@@ -491,6 +514,7 @@
     if (splitterEl) splitterEl.style.display = aiState.open ? 'block' : 'none';
     paneEl.style.display = aiState.open ? 'flex' : 'none';
     window.__agcfPdfPaneChanged?.(aiState.open);
+    window.__agcfDocumentPaneChanged?.(aiState.open);
     if (aiState.open) {
       if (window.innerWidth < 760) {
         const sb = document.getElementById('pdf-sidebar');
@@ -638,6 +662,12 @@
     return `<div class="ai-msg ai-msg-assistant">${thinkHtml}${toolsHtml}${approvalHtml}${bodyHtml}${galleryHtml}${truncHtml}${errHtml}${metaHtml}</div>`;
   }
 
+  function selectionLabel(item) {
+    if (!inDocumentReader) return '选区 P.' + (item.page || 1);
+    if (!item.startLine) return '选区';
+    return item.endLine > item.startLine ? '第 ' + item.startLine + '–' + item.endLine + ' 行' : '第 ' + item.startLine + ' 行';
+  }
+
   function buildUserMsgHtml(msg, turnIdx = 0) {
     const atts = Array.isArray(msg.attachments) ? msg.attachments : [];
     const attsHtml = atts.length
@@ -649,6 +679,9 @@
             if (a.kind === 'quote') {
               const snippet = String(a.text || '').replace(/\s+/g, ' ').trim();
               return `<div class="ai-att-quote-card" title="${esc(a.text || '')}">${ICON_QUOTE}<span class="ai-att-quote-text">${esc(snippet)}</span></div>`;
+            }
+            if (inDocumentReader) {
+              return `<div class="ai-att-card"><span class="ai-att-location">${esc(selectionLabel(a))}</span><span class="ai-draft-chip-text">${esc(a.text || '')}</span></div>`;
             }
             return `<div class="ai-att-card"><button type="button" class="ai-page-jump" data-ai-page="${esc(a.page || 1)}">P.${esc(a.page || 1)}</button><span class="ai-draft-chip-text">${esc(a.text || '')}</span></div>`;
           })
@@ -992,7 +1025,7 @@
 
     if (msgs.length === 0 && !hasLive) {
       aiState.lastLiveRenderKey = '';
-      const generic=Boolean(window.appState?.isGeneric);
+      const generic=inDocumentReader;
       const pageTxt = !generic&&aiState.totalPages > 0 ? `共 ${aiState.totalPages} 页` : '';
       const hasKey = Boolean(
         aiState.config?.profiles?.find((p) => p.id === aiState.config?.activeProfileId)?.hasApiKey ||
@@ -1002,13 +1035,13 @@
         <div class="ai-empty-hero">
           <div class="ai-empty-title">${generic?'文档问答':'PDF 伴读助手'}已就绪 ${pageTxt ? `· ${esc(pageTxt)}` : ''}</div>
           <div class="ai-empty-desc">
-            ${generic?'对话历史绑定当前文件。文本与 Office 文件依据可提取的文字；图片会作为原图附带。Office 图形与复杂排版可能无法提取。':'对话历史已按当前 PDF 路径自动绑定存储。支持直接读图与公式、划词/截图后点击「问 AI」、检索同类文献，以及调用 Python 对曲线进行像素级定量提取。'}
+            ${generic?'可以直接提问，也可以选中文字后点「问这段」。':'对话历史已按当前 PDF 路径自动绑定存储。支持直接读图与公式、划词/截图后点击「问 AI」、检索同类文献，以及调用 Python 对曲线进行像素级定量提取。'}
             ${!hasKey ? '<br><br>当前尚未配置 API Key，可点击右上角齿轮从 Zotero 一键导入或手动填写。' : ''}
           </div>
           <div class="ai-quick-chips">
             <button type="button" class="ai-btn ai-btn-primary" data-ai-quick="summary">总结全文</button>
-            <button type="button" class="ai-btn" data-ai-quick="related">检索同类文献</button>
-            <button type="button" class="ai-btn" data-ai-quick="methods">提炼研究方法与关键参数</button>
+            ${generic ? '' : `<button type="button" class="ai-btn" data-ai-quick="related">检索同类文献</button>
+            <button type="button" class="ai-btn" data-ai-quick="methods">提炼研究方法与关键参数</button>`}
             ${!hasKey ? '<button type="button" class="ai-btn" data-ai-open-settings="1">去配置 API Key</button>' : ''}
           </div>
         </div>`;
@@ -1078,7 +1111,7 @@
           const qTxt = String(a.text || '').replace(/\s+/g, ' ').trim();
           return `<span class="ai-draft-chip ai-draft-chip-quote" title="${esc(a.text || '')}">${ICON_QUOTE}<span class="ai-draft-chip-text">${esc(qTxt)}</span><button type="button" data-ai-rm-att="${idx}" aria-label="移除">×</button></span>`;
         }
-        const lbl = a.kind === 'image' ? `[截图 P.${a.page}] ${a.note || ''}` : `[选区 P.${a.page}] ${a.text}`;
+        const lbl = a.kind === 'image' ? `[截图 P.${a.page}] ${a.note || ''}` : `[${selectionLabel(a)}] ${a.text}`;
         return `<span class="ai-draft-chip"><span class="ai-draft-chip-text" title="${esc(lbl)}">${esc(lbl)}</span><button type="button" data-ai-rm-att="${idx}" aria-label="移除">×</button></span>`;
       })
       .join('');
@@ -1097,7 +1130,8 @@
     const mineru = cfg.mineru || { apiToken: '', modelVersion: 'vlm', autoParseOnChat: true, hasMineruToken: false };
 
     const prevInputEl = paneEl.querySelector('[data-ai-el="input"]');
-    const prevDraftInput = prevInputEl ? prevInputEl.value : '';
+    if (inDocumentReader && prevInputEl) documentDraftText = prevInputEl.value;
+    const prevDraftInput = prevInputEl?.value ?? (inDocumentReader ? documentDraftText : '');
     const prevListEl = paneEl.querySelector('[data-ai-el="messages"]');
     const prevScrollTop = prevListEl ? prevListEl.scrollTop : null;
     const prevWasNearBottom = prevListEl
@@ -1112,7 +1146,7 @@
         </div>
         <div class="ai-hdr-actions">
           <button type="button" class="ai-btn" data-ai-import-zotero="1" title="复用 Zotero 当前翻译配置">复用 Zotero</button>
-          ${inPdfReader ? `<button type="button" class="ai-icon-btn" data-ai-act="close-pane" aria-label="收起问答">${ICON_CLOSE}</button>` : ''}
+          ${inReaderPanel ? `<button type="button" class="ai-icon-btn" data-ai-act="close-pane" aria-label="收起问答">${ICON_CLOSE}</button>` : ''}
         </div>
       </div>
       <div class="ai-settings-view">
@@ -1317,19 +1351,19 @@
       ? `自定义 P.${curPageRange}`
       : (aiState.oversizedDefault ? `超大文件自动切窗` : `全文${totalPages ? ` (${totalPages} 页)` : ''}`);
 
-    const rangeControls = `
+    const rangeControls = inDocumentReader ? '' : `
           <input type="text" class="ai-range-input" data-ai-el="page-range" value="${esc(curPageRange)}" placeholder="页码 1-15" title="留空自动；大文件可填区间如 25-45" />
           ${aiState.oversizedDefault ? `<button type="button" class="ai-btn" data-ai-act="near-pages" title="以当前页为中心截取前后页">当前页±8</button>` : ''}
     `;
     const documentTools = `
-          <button type="button" class="ai-btn ai-mineru-btn${mineruReady ? ' is-ready' : ''}${mineruBusy ? ' is-busy' : ''}" data-ai-act="mineru-parse" title="${esc(mineruBtnTitle)}"${mineruBusy ? ' disabled' : ''}>${esc(mineruBtnLabel)}</button>
+          ${inDocumentReader ? '' : `<button type="button" class="ai-btn ai-mineru-btn${mineruReady ? ' is-ready' : ''}${mineruBusy ? ' is-busy' : ''}" data-ai-act="mineru-parse" title="${esc(mineruBtnTitle)}"${mineruBusy ? ' disabled' : ''}>${esc(mineruBtnLabel)}</button>`}
           <button type="button" class="ai-btn" data-ai-quick="summary" title="按学术模板总结当前论文"${isBusy ? ' disabled' : ''}>总结全文</button>
           <button type="button" class="ai-icon-btn" data-ai-act="export-md" title="导出对话为 Markdown">${ICON_DOWNLOAD}</button>
           <button type="button" class="ai-icon-btn" data-ai-act="clear-session" title="清空当前对话消息">${ICON_CLEAR}</button>
     `;
 
     const prevInputEl = paneEl.querySelector('[data-ai-el="input"]');
-    const prevDraftInput = prevInputEl ? prevInputEl.value : '';
+    const prevDraftInput = prevInputEl?.value ?? (inDocumentReader ? documentDraftText : '');
     const prevListEl = paneEl.querySelector('[data-ai-el="messages"]');
     const prevScrollTop = prevListEl ? prevListEl.scrollTop : null;
     const prevWasNearBottom = prevListEl
@@ -1386,10 +1420,10 @@
 
       <div class="ai-scope-bar">
         <div class="ai-scope-left">
-          <span class="ai-scope-badge" title="当前阅读范围">${esc(window.appState?.isGeneric?'当前文件':scopeLabel)}</span>
-          ${inPdfReader ? '' : rangeControls}
+          <span class="ai-scope-badge${inDocumentReader?' ai-file-scope':''}" title="${esc(inDocumentReader ? getActivePdfPath() : '当前阅读范围')}">${esc(inDocumentReader ? getActivePdfPath().split(/[\\/]/).at(-1) || '当前文件' : scopeLabel)}</span>
+          ${inReaderPanel ? '' : rangeControls}
         </div>
-        ${inPdfReader ? `<details class="ai-reader-tools"${paneEl.querySelector('.ai-reader-tools')?.open ? ' open' : ''}>
+        ${inReaderPanel ? `<details class="ai-reader-tools"${paneEl.querySelector('.ai-reader-tools')?.open ? ' open' : ''}>
           <summary>问答工具</summary>
           <div>${rangeControls}${documentTools}</div>
         </details>` : `<div class="ai-scope-actions">${documentTools}</div>`}
@@ -1475,7 +1509,7 @@
     }
 
     renderMessagesArea();
-    if (prevInputEl) {
+    if (prevInputEl || inDocumentReader) {
       const nextInputEl = paneEl.querySelector('[data-ai-el="input"]');
       if (nextInputEl && prevDraftInput) nextInputEl.value = prevDraftInput;
     }
@@ -1612,6 +1646,7 @@
     }
 
     const sess = getActiveSession();
+    if (inDocumentReader && !sess) { showToast('当前文件的对话正在加载，请稍后重试。'); return; }
     const inputEl = paneEl.querySelector('[data-ai-el="input"]');
     const rangeEl = paneEl.querySelector('[data-ai-el="page-range"]');
     const rawText = quickAction ? text : (text || inputEl?.value || '').trim();
@@ -1620,6 +1655,7 @@
     const atts = aiState.draftAttachments.slice();
     aiState.draftAttachments = [];
     if (inputEl && !quickAction) inputEl.value = '';
+    if (inDocumentReader && !quickAction) documentDraftText = '';
 
     const res = await aiRequest('/api/ai/chat/start', 'POST', {
       pdfPath,
@@ -1632,6 +1668,7 @@
       profileId: activeP.id,
     });
 
+    if (inDocumentReader && pdfPath !== getActivePdfPath()) return;
     if (!res?.ok) {
       showToast(res?.error || '发送失败');
       return;
@@ -2473,11 +2510,16 @@
         aiState.view = 'chat';
         renderPane();
       }
+      const selectionLocation = inDocumentReader
+        ? { startLine: item.startLine || 0, endLine: item.endLine || item.startLine || 0 }
+        : { page: Number(item.page || 1) || 1 };
       const duplicate = item.kind !== 'image' && aiState.draftAttachments.some(attachment =>
-        attachment.kind === 'selection' && attachment.page === item.page && attachment.text === item.text);
+        attachment.kind === 'selection' && attachment.page === selectionLocation.page &&
+        attachment.startLine === selectionLocation.startLine && attachment.endLine === selectionLocation.endLine &&
+        attachment.text === item.text);
       if (!duplicate) aiState.draftAttachments.push({
         kind: item.kind === 'image' ? 'image' : 'selection',
-        page: Number(item.page || 1) || 1,
+        ...selectionLocation,
         text: item.text || '',
         imageB64: item.imageB64 || '',
         note: item.note || '',

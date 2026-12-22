@@ -453,16 +453,20 @@
       }
       const latest = await window.__agcfPanelRpc("latestContext");
       if (latest?.revision && latest.revision !== latestRevision) {
-        latestRevision = latest.revision;
         if (latest.mode === 'workbench') {
           const stamp = latest.created + ':' + latest.revision;
-          if (sessionStorage.getItem(handoffKey) === stamp) return;
-          sessionStorage.setItem(handoffKey, stamp);
-          if (latest.path) await window.__agcfOpenResearchFile(latest.path, 0, undefined, { nativeHandoff: true });
-          else window.__agcfWorkbenchNotice('未取得当前文件路径，可从工作台选择文件。');
+          if (sessionStorage.getItem(handoffKey) === stamp) { latestRevision = latest.revision; return; }
+          if (latest.path) {
+            const opened = await window.__agcfOpenResearchFile(latest.path, 0, undefined, { nativeHandoff: true });
+            if (!opened) throw Error('未能加载当前文件，请检查路径后重试。');
+            sessionStorage.setItem(handoffKey, stamp);
+          } else {
+            window.__agcfWorkbenchNotice('未取得当前文件路径，可从工作台选择文件。');
+          }
         } else {
           await window.__agcfOpenResearchFile(latest.path);
         }
+        latestRevision = latest.revision;
       }
     } catch (error) {
       status.textContent = error.message;

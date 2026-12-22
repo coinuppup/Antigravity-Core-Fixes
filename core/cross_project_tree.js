@@ -519,9 +519,45 @@
  workbenchButton.title='在 Core Fixes 打开当前文件';
  workbenchButton.setAttribute('aria-label',workbenchButton.title);
  workbenchButton.innerHTML='<svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M11 4v12M5 10h4m-2-2 2 2-2 2"/></svg>';
+ function currentNativeFilePath(){
+  const direct=window.__antigravityActiveFilePath?.();
+  if(direct)return direct;
+  const nav=[...document.querySelectorAll('nav[aria-label="File path breadcrumbs"]')].find(visible);
+  const host=[...document.querySelectorAll('.jetski-pdf-viewer-host')].find(visible);
+  const leaf=nav?.lastElementChild?.textContent?.trim()||'';
+  const candidates=[];
+  for(const root of [nav,host]){
+   if(!root)continue;
+   for(const node of [root,...root.querySelectorAll('*')]){
+    for(const attribute of ['data-uri','data-file-uri','title','href']){
+     const value=node.getAttribute?.(attribute);
+     if(value)candidates.push(value);
+    }
+    const key=Object.keys(node).find(k=>k.startsWith('__reactFiber$'));
+    let fiber=key&&node[key];
+    for(let depth=0;fiber&&depth<12;depth++,fiber=fiber.return){
+     const props=fiber.memoizedProps;
+     for(const name of ['fileUri','uri','path','filePath','pdfPath']){
+      if(typeof props?.[name]==='string')candidates.push(props[name]);
+     }
+    }
+   }
+  }
+  for(const value of candidates){
+   const path=window.__agcfPreviewHelpers?.normalizePath(value);
+   if(!path)continue;
+   if(leaf&&path.split(/[/\\]/).pop()===leaf)return path;
+   if(!leaf&&host&&/\.pdf$/i.test(path))return path;
+  }
+  return null;
+ }
  workbenchButton.onclick=async()=>{
   workbenchButton.disabled=true;
-  try{await window.__agcfWorkbench?.openWorkbench(window.__antigravityActiveFilePath?.());}
+  try{
+   const path=currentNativeFilePath();
+   if(!path)throw Error('未取得当前文件路径，请重新打开文件后重试。');
+   await window.__agcfWorkbench?.openWorkbench(path);
+  }catch(error){workbenchButton.title=error.message;window.__antigravityToolkitCore?.showToast?.(error.message);}
   finally{workbenchButton.disabled=false;}
  };
  const workbenchRow=document.createElement('div');

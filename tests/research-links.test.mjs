@@ -42,15 +42,16 @@ test('research follows the selected Zotero translation profile without copying i
  }finally {if(previous===undefined)delete process.env.AGCF_ZOTERO_PROFILE;else process.env.AGCF_ZOTERO_PROFILE=previous;await rm(dir,{recursive:true,force:true});}
 });
 test('independent windows keep loopback authentication and conversation binding on macOS and Windows',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'agcf-window-test-'));try{
  const env={ANTIGRAVITY_SIDECAR_WEB_PORT:'43210',ANTIGRAVITY_SIDECAR_UI_TOKEN:'test-only',PROGRAMFILES:'C:/Program Files'};
  const input={route:'/workbench',source:'C:/papers/有 空格.pdf',workspace:'["file:///C:/papers"]'};
  const url=new URL(readerWindowUrl(input,'chat-one',env));assert.equal(url.origin,'http://127.0.0.1:43210');assert.equal(url.searchParams.get('conversationId'),'chat-one');assert.equal(url.searchParams.get('source'),input.source);
  assert.throws(()=>readerWindowUrl({route:'https://elsewhere.invalid'},'',env),/未知/);
  assert.throws(()=>readerWindowUrl({},'',{}),/运行中/);
  for(const platform of ['darwin','win32']){
-  let call;const result=await openReaderWindow(input,'chat-one',{env,platform,ensure:async()=>'/fixture/native-python',launch:(file,args,options)=>{call={file,args};const child=new EventEmitter();child.unref=()=>{};setTimeout(async()=>{const config=JSON.parse(await readFile(options.env.AGCF_NATIVE_WINDOW_CONFIG,'utf8'));const id=new URL(config.url).searchParams.get('windowId');assert.throws(()=>nativeWindowOperation('ready',{windowId:id},'other-chat'),/失效/);nativeWindowOperation('ready',{windowId:id},'chat-one');},5);return child;}});
+  let call;const result=await openReaderWindow(input,'chat-one',{env,platform,directory,ensure:async()=>'/fixture/native-python',launch:(file,args,options)=>{call={file,args};const child=new EventEmitter();child.unref=()=>{};setTimeout(async()=>{const config=JSON.parse(await readFile(options.env.AGCF_NATIVE_WINDOW_CONFIG,'utf8'));const id=new URL(config.url).searchParams.get('windowId');assert.throws(()=>nativeWindowOperation('ready',{windowId:id},'other-chat'),/失效/);nativeWindowOperation('ready',{windowId:id},'chat-one');},5);return child;}});
   assert.equal(result.mode,'plugin-window');assert.equal(call.file,'/fixture/native-python');assert.ok(call.args[0].endsWith('native-window.py'));assert.equal(nativeWindowOperation('state',{windowId:result.windowId},'chat-one').state,'ready');
   nativeWindowOperation('request-dock',{windowId:result.windowId},'chat-one');assert.equal(nativeWindowOperation('state',{windowId:result.windowId},'chat-one').state,'dock-requested');
 
- }
+ } }finally{await rm(directory,{recursive:true,force:true});}
 });

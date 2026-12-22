@@ -76,9 +76,41 @@ try{
  await writeFile(file,original);assert.equal(await evaluate('pdfWindow.__agcfPdf.save()'),true);await reload();
  assert.ok(await evaluate(`(async()=>{const p=await pdfWindow.PDFViewerApplication.pdfDocument.getPage(1);return (await p.getAnnotations()).some(a=>a.subtype==='Ink');})()`));console.log('PASS real ink annotation persists after reload');
  await evaluate(`pdfWindow.document.querySelector('[data-agcf-pdf-mode="0"]').click()`);await delay(100);
- await evaluate(`(()=>{const span=[...pdfWindow.document.querySelectorAll('.textLayer span')].find(s=>s.textContent.includes('PDF annotation'));span.scrollIntoView({block:'center'});const range=pdfWindow.document.createRange();range.setStart(span.firstChild,4);range.setEnd(span.firstChild,14);const selection=pdfWindow.getSelection();selection.removeAllRanges();selection.addRange(range);})()`);await delay(100);await evaluate(`pdfWindow.document.querySelector('[data-agcf-pdf-mode="16"]').click()`);
- await wait(`pdfWindow.document.getElementById('commentManagerDialog').open`);await evaluate(`pdfWindow.document.getElementById('commentManagerTextInput').focus()`);await send('Input.insertText',{text:'PDF review comment'});await evaluate(`pdfWindow.document.getElementById('commentManagerSaveButton').click()`);await wait('pdfWindow.__agcfPdf.isDirty()');assert.equal(await evaluate('pdfWindow.__agcfPdf.save()'),true);await reload();
- assert.ok(await evaluate(`(async()=>{const p=await pdfWindow.PDFViewerApplication.pdfDocument.getPage(1);return (await p.getAnnotations()).some(a=>a.contentsObj?.str?.includes('PDF review comment'));})()`));console.log('PASS real PDF popup comment persists after reload');
+ await evaluate(`(()=>{const span=[...pdfWindow.document.querySelectorAll('.textLayer span')].find(s=>s.textContent.includes('PDF annotation'));span.scrollIntoView({block:'center'});const range=pdfWindow.document.createRange();range.setStart(span.firstChild,4);range.setEnd(span.firstChild,14);const selection=pdfWindow.getSelection();selection.removeAllRanges();selection.addRange(range);})()`);
+ await wait(`!pdfWindow.document.getElementById('agcf-write-comment')?.hidden`);
+ await wait(`!pdfWindow.document.getElementById('agcf-selection-menu')?.hidden`);
+ assert.ok(await evaluate(`(()=>{const w=pdfWindow,m=w.document.getElementById('agcf-selection-menu'),r=m.getBoundingClientRect();return !m.hidden&&r.width>200&&r.left>=0&&r.right<=w.innerWidth&&m.contains(w.document.elementFromPoint(r.left+5,r.top+5));})()`),'selection menu must be visibly clickable beside the selected PDF text');
+ await delay(180);
+ const selectionShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-selection-menu.png',Buffer.from(selectionShot.data,'base64'));
+ assert.deepEqual(await evaluate(`[...pdfWindow.document.querySelectorAll('#agcf-selection-menu button')].map(button=>button.textContent)`),['翻译','发送给 Agent','追加评论','问这段']);
+ assert.ok(await evaluate(`(()=>{const d=pdfWindow.document;return ['agcf-pdf-locate','agcf-pdf-export'].every(id=>{const e=d.getElementById(id);return e&&!e.hidden&&e.getBoundingClientRect().width>0;})&&d.getElementById('agcf-pdf-tex-locate')?.hidden;})()`));
+ await evaluate(`(()=>{const w=pdfWindow;w.__agcfSavedSend=w.__agcfSendToAgent;w.__agcfSavedNotice=w.__agcfDeliveryNotice;w.__agcfSendToAgent=async payload=>{w.__agcfSentSelection=payload;return {ok:true,mode:'inserted'};};w.__agcfDeliveryNotice=()=>{};w.document.querySelector('#agcf-selection-menu button:nth-child(2)').click();})()`);
+ await wait(`pdfWindow.__agcfSentSelection?.selectedText?.includes('annotation')`);
+ await evaluate(`(()=>{const w=pdfWindow;w.document.dispatchEvent(new Event('selectionchange'));w.document.querySelector('#agcf-selection-menu button:nth-child(3)').click();})()`);
+ await wait(`pdfWindow.document.querySelector('.agcf-comment-dialog')?.open`);
+ await delay(100);const commentShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-comment-dialog.png',Buffer.from(commentShot.data,'base64'));
+ const commentSize=await evaluate(`(()=>{const d=pdfWindow.document.querySelector('.agcf-comment-dialog'),t=d.querySelector('textarea'),box=d.getBoundingClientRect(),input=t.getBoundingClientRect();return {dialogWidth:box.width,inputWidth:input.width,inputHeight:input.height,viewport:pdfWindow.innerWidth};})()`);
+ assert.ok(commentSize.dialogWidth<=Math.min(720,commentSize.viewport-30)+2&&commentSize.inputWidth>=commentSize.dialogWidth-50&&commentSize.inputHeight>=170,'comment input must fill a reasonably sized dialog');
+ await evaluate(`(()=>{const d=pdfWindow.document.querySelector('.agcf-comment-dialog');d.querySelector('textarea').value='请复核';[...d.querySelectorAll('button')].find(b=>b.textContent==='确认附注').click();})()`);
+ await wait(`pdfWindow.__agcfSentSelection?.selectedText?.includes('请复核')`);
+ await evaluate(`(()=>{const w=pdfWindow;w.__agcfSendToAgent=w.__agcfSavedSend;w.__agcfDeliveryNotice=w.__agcfSavedNotice;const span=[...w.document.querySelectorAll('.textLayer span')].find(s=>s.textContent.includes('PDF annotation'));const range=w.document.createRange();range.setStart(span.firstChild,4);range.setEnd(span.firstChild,14);w.getSelection().removeAllRanges();w.getSelection().addRange(range);w.document.dispatchEvent(new Event('selectionchange'));})()`);
+ console.log('PASS PDF selection menu exposes four actions and sends source plus appended comment to main Agent draft');
+ await evaluate(`pdfWindow.document.querySelector('#agcf-selection-menu button:nth-child(4)').click()`);
+ await wait(`pdfWindow.document.querySelector('[data-ai-act=close-pane]')&&pdfWindow.document.getElementById('ai-chat-pane')?.style.display!=='none'`);
+ await evaluate(`pdfWindow.document.querySelector('[data-ai-act=close-pane]').click()`);
+ await wait(`pdfWindow.document.getElementById('ai-chat-pane')?.style.display==='none'`);
+ await delay(250);
+ await evaluate(`(()=>{const w=pdfWindow,span=[...w.document.querySelectorAll('.textLayer span')].find(s=>s.textContent.includes('PDF annotation')),range=w.document.createRange();range.setStart(span.firstChild,4);range.setEnd(span.firstChild,14);w.getSelection().removeAllRanges();w.getSelection().addRange(range);w.document.dispatchEvent(new Event('selectionchange'));})()`);
+ console.log('PASS ask-this-paragraph opens the PDF-only side Q&A');
+ await wait(`!pdfWindow.document.getElementById('agcf-write-comment')?.hidden`);
+ await evaluate(`pdfWindow.document.getElementById('agcf-write-comment').click()`);
+ await wait(`!pdfWindow.document.getElementById('agcf-comment-form')?.hidden`);
+ await send('Input.insertText',{text:'PDF review comment'});
+ await evaluate(`pdfWindow.document.querySelector('#agcf-comment-form [type=submit]').click()`);
+ await wait(`[...pdfWindow.document.querySelectorAll('#agcf-review article p')].some(p=>p.textContent==='PDF review comment')`);
+ await reload();
+ assert.ok(await evaluate(`(async()=>{const p=await pdfWindow.PDFViewerApplication.pdfDocument.getPage(1);return (await p.getAnnotations()).some(a=>a.contentsObj?.str?.includes('PDF review comment'));})()`));console.log('PASS in-pane PDF text comment persists as an anchored standard PDF annotation');
+
 
 
  if(process.env.AGCF_PDF_SAMPLE){
@@ -99,7 +131,38 @@ try{
  const actionChecks=await evaluate(`(async()=>{const native=document.querySelector('#agcf-shell-window-actions button'),popout=document.querySelector('#agcf-pdf-detach');const oldRpc=window.__agcfPanelRpc,oldMove=window.__agcfOpenPdfWindow;let opened,moved;try{window.__agcfPanelRpc=async(method,args)=>{opened={method,args};};window.__agcfOpenPdfWindow=async reading=>{moved=reading;};await native.onclick();await popout.onclick();return {native:opened?.method==='readerAction'&&opened.args[0].action==='native',moved:moved?.path===pdfWindow.__agcfPdf.path};}finally{window.__agcfPanelRpc=oldRpc;window.__agcfOpenPdfWindow=oldMove;}})()`);
  assert.deepEqual(actionChecks,{native:true,moved:true});console.log('PASS standalone PDF native/pop-out header stays visible at 1920/960/480/257px and both actions route to the current file');
  const redesignShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-redesign.png',Buffer.from(redesignShot.data,'base64'));
- await send('Emulation.setDeviceMetricsOverride',{width:257,height:900,deviceScaleFactor:1,mobile:false});await delay(100);assert.ok(await evaluate(`(()=>{const doc=pdfWindow.document;return [...doc.querySelectorAll('[data-agcf-pdf-mode]')].every(b=>{const r=b.getBoundingClientRect();return r.width>20&&r.x>=0&&r.right<=pdfWindow.innerWidth;});})()`));console.log('PASS all five labelled PDF tools remain visible in a 257px sidebar');
+ await evaluate(`pdfWindow.document.querySelector('#agcf-reader-actions button[aria-label="框选区域写批注"]').click()`);
+ assert.ok(await evaluate(`pdfWindow.document.body.classList.contains('agcf-area-select')`));
+ const crop=await evaluate(`(()=>{const frame=${shadow}.querySelector('iframe').getBoundingClientRect(),c=pdfWindow.document.querySelector('.page canvas').getBoundingClientRect();return {x:Math.max(frame.x,c.x+frame.x)+40,y:Math.max(frame.y+36,c.y+frame.y)+60};})()`);
+ await send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',buttons:1,clickCount:1,...crop});
+ await send('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:crop.x+85,y:crop.y+55});
+ await send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:crop.x+85,y:crop.y+55});
+ await wait(`pdfWindow.document.querySelector('#agcf-comment-form img')?.naturalWidth>0`);
+ await send('Input.insertText',{text:'批注图表区域'});
+ await evaluate(`pdfWindow.document.querySelector('#agcf-comment-form [type=submit]').click()`);
+ await wait(`[...pdfWindow.document.querySelectorAll('#agcf-review article p')].some(p=>p.textContent==='批注图表区域')`);
+ await evaluate(`pdfWindow.document.querySelector('.agcf-panel-header button').click()`);
+ console.log('PASS region comment shows the cropped image and saves the selected figure location');
+ for(const width of [1440,760,480,361,257]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
+  await delay(100);
+  if(width===480){const shot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-toolbar-480.png',Buffer.from(shot.data,'base64'));}
+  const toolbarLayout=await evaluate(`(()=>{const d=pdfWindow.document,t=d.getElementById('agcf-pdf-tools'),a=d.getElementById('agcf-reader-actions').getBoundingClientRect(),n=d.getElementById('agcf-reader-navigation').getBoundingClientRect();return {sameRow:Math.abs(a.top-n.top)<3,scrollable:t.scrollWidth>t.clientWidth+2,height:t.clientHeight,scrollWidth:t.scrollWidth,clientWidth:t.clientWidth};})()`);
+  assert.ok(toolbarLayout.sameRow&&toolbarLayout.height<=44,'PDF toolbar stays on one row at '+width);
+  if(width<=480)assert.ok(toolbarLayout.scrollable,'PDF toolbar must scroll horizontally at '+width);
+  if(toolbarLayout.scrollable){
+   await evaluate(`pdfWindow.document.getElementById('agcf-pdf-tools').scrollLeft=100000`);await delay(50);
+   assert.ok(await evaluate(`(()=>{const r=pdfWindow.document.getElementById('agcf-reader-navigation').getBoundingClientRect();return r.left>=0&&r.right<=pdfWindow.innerWidth+1;})()`),'page controls must be reachable by horizontal scrolling');
+   await evaluate(`pdfWindow.document.getElementById('agcf-pdf-tools').scrollLeft=0`);
+  }
+  await evaluate("pdfWindow.document.getElementById('agcf-zoom-fit').click();pdfWindow.document.getElementById('ai-toggle-btn').click()");
+  await wait("pdfWindow.document.querySelector('[data-ai-act=close-pane]')");
+  const layout=await evaluate(`(()=>{const w=pdfWindow,d=w.document,p=d.getElementById('ai-chat-pane').getBoundingClientRect(),r=d.getElementById('outerContainer').getBoundingClientRect(),b=d.querySelector('[data-ai-act=close-pane]'),c=b.getBoundingClientRect(),hit=d.elementFromPoint(c.x+c.width/2,c.y+c.height/2);return {separated:r.right<=p.left+1||r.bottom<=p.top+1,visible:p.width>0&&p.height>0,close:b.contains(hit),pane:p.toJSON(),pdf:r.toJSON(),button:c.toJSON(),hit:hit?.outerHTML.slice(0,180),inner:w.innerWidth};})()`);
+  assert.ok(layout.separated&&layout.visible&&layout.close,'PDF reserves space and close control is clickable at '+width+' '+JSON.stringify(layout));
+  await wait(`(()=>{const d=pdfWindow.document,r=d.querySelector('.page').getBoundingClientRect(),v=d.getElementById('viewerContainer').getBoundingClientRect();return r.width<=v.width+1;})()`);
+  await evaluate("pdfWindow.document.querySelector('[data-ai-act=close-pane]').click()");
+ }
+ console.log('PASS single-row horizontally scrollable PDF toolbar and unobscured AI pane at 1440/760/480/361/257px');
  await evaluate(`(()=>{const doc=pdfWindow.document;const span=doc.querySelector('.textLayer span'),range=doc.createRange();range.selectNodeContents(span);const selection=pdfWindow.getSelection();selection.removeAllRanges();selection.addRange(range);doc.dispatchEvent(new Event('selectionchange'));doc.getElementById('agcf-pdf-translate').click();})()`);
  await wait(`!pdfWindow.document.getElementById('agcf-pdf-translate').disabled`);
  assert.ok(await evaluate(`!pdfWindow.document.getElementById('agcf-pdf-translation').hidden`));
@@ -119,11 +182,12 @@ try{
  window.__antigravityActiveFilePath=()=>'/tmp/paper-380.pdf';window.opened=[];window.__agcfWorkbench={openPdf:path=>opened.push(path)};window.__antigravityToolkitCore={pathToCanonicalFileUri:path=>'file://'+path,getOpenFileFn:()=>path=>window.lastNative=path};})()`);
  await evaluate(await readFile(new URL('../core/cross_project_tree.js',import.meta.url),'utf8'));
  await wait(`document.querySelector('.agcf-native-locate')&&document.querySelector('.agcf-reader-switch')`);
- assert.deepEqual(await evaluate(`[...document.querySelectorAll('.agcf-reader-switch button')].map(button=>button.textContent)`),['增强']);
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('.agcf-reader-switch button')].map(button=>button.textContent)`),['增强阅读']);
  assert.equal(await evaluate(`document.querySelector('.agcf-native-locate').textContent`),'');assert.equal(await evaluate(`document.querySelector('.agcf-native-locate').getAttribute('aria-label')`),'定位当前文件');
  await evaluate(`window.__agcfRevealCurrentFile()`);assert.equal(await evaluate(`document.querySelector('.agcf-file-located').textContent`),'file 380');assert.ok(await evaluate('expanded.length>0'));console.log('PASS crosshair locator reveals current file outside virtualized viewport');
  assert.deepEqual(await evaluate('opened'),[]);await evaluate(`document.querySelector('.agcf-reader-switch button:last-child').click()`);assert.deepEqual(await evaluate('opened'),['/tmp/paper-380.pdf']);
- await evaluate(`integrationState.settings.defaultPdfReader='enhanced'`);await wait('opened.length===2');
+ await evaluate(`window.__antigravityActiveFilePath=()=>'/tmp/paper-381.pdf';document.querySelector('.agcf-reader-switch button').click()`);assert.deepEqual(await evaluate('opened'),['/tmp/paper-380.pdf','/tmp/paper-381.pdf']);console.log('PASS reader switch follows the current PDF after the active tab changes');
+ await evaluate(`integrationState.settings.defaultPdfReader='enhanced'`);await wait('opened.length===3');
  await evaluate(`integrationState.command={action:'native',path:'/tmp/paper-380.pdf'}`);await wait(`window.lastNative==='file:///tmp/paper-380.pdf'`);console.log('PASS native/enhanced switching and default-enhanced routing');
  await evaluate(`window.__agcfPdfIntegrationCleanup()`);
  const enhancer=await readFile(new URL('../core/chat_enhancer.js',import.meta.url),'utf8');const tocStart=enhancer.indexOf('(function initMarkdownTocNavigator()'),tocEnd=enhancer.indexOf('// --- Quote Shortcut Enhancer',tocStart),tocSource=enhancer.slice(tocStart,tocEnd);

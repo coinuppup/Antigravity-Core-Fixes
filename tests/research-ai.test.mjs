@@ -42,6 +42,16 @@ test('OpenAI-compatible streaming PDF chat, history, edit/regenerate and export'
  const changedHistory=await api('history',{pdfPath},'GET');assert.equal(changedHistory.store.sessions[0].messages[0].displayText,'Give the measured value with units.');
  const config=await api('config',{},'GET');assert.notEqual(config.config.profiles[0].apiKey,'test-only');
 });
+test('document Q&A reads a text file and sends an image as image input',async()=>{
+ const markdown=join(temp,'notes.md');await writeFile(markdown,'The calibration value is 17 micrometres.');
+ const waitJob=async id=>{let result;for(let i=0;i<200;i++){result=await api('chat/poll',{jobId:id},'GET');if(!['running','awaiting_approval'].includes(result.status))break;await new Promise(resolve=>setTimeout(resolve,20));}assert.equal(result.status,'done',JSON.stringify(result));};
+ const textRun=await api('chat/start',{pdfPath:markdown,text:'What is the calibration value?'});assert.equal(textRun.ok,true);await waitJob(textRun.jobId);
+ assert.match(JSON.stringify(received.messages),/17 micrometres/);
+ const image=join(temp,'diagram.png');await writeFile(image,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==','base64'));
+ const imageRun=await api('chat/start',{pdfPath:image,text:'Describe the image.'});assert.equal(imageRun.ok,true);await waitJob(imageRun.jobId);
+ assert.match(JSON.stringify(received.messages),/data:image\/png;base64/);
+ const history=await api('history',{pdfPath:markdown},'GET');assert.equal(history.totalPages,1);
+});
 test('selection translation reuses the model configured in the PDF AI pane',async()=>{
  const {translateSelection}=await import('../plugin/sidecars/panel/pdf-translation.mjs');
  let payload;

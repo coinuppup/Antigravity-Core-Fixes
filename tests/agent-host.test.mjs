@@ -92,6 +92,7 @@ test('host actions require actual native open and folder confirmation from the b
  let p=h.window.__agcfAgentComposer.hostAction({hostAction:'native',path:'/paper',conversationId:'a',requestId:'open'});await h.flush();assert.equal((await p).mode,'opened');assert.equal(opened,1);
  h.window.antigravityFS={chooseNavigationFolder:async()=>null};p=h.window.__agcfAgentComposer.hostAction({hostAction:'folder',conversationId:'a',requestId:'folder'});await h.flush();assert.equal((await p).ok,false);
  h.window.antigravityFS.chooseNavigationFolder=async()=>'/selected';p=h.window.__agcfAgentComposer.hostAction({hostAction:'folder',conversationId:'a',requestId:'folder'});await h.flush();assert.equal((await p).path,'/selected');
+ p=h.window.__agcfAgentComposer.hostAction({hostAction:'focus',conversationId:'a',requestId:'focus'});await h.flush();assert.equal((await p).mode,'focused');
  const j=host();j.window.__agcfOpenNativePath=()=>{};p=j.window.__agcfAgentComposer.hostAction({hostAction:'native',path:'/paper',conversationId:'a',requestId:'unconfirmed'});for(let i=0;i<12;i++)await j.flush();assert.equal((await p).ok,false);
 });
 

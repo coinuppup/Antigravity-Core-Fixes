@@ -12,7 +12,7 @@ test('connection fields validate before saving',()=>{
 test('MCP settings persist through a generated configuration link',async()=>{
  await mkdir(process.env.AGCF_PLUGIN_ROOT);await writeFile(join(process.env.AGCF_PLUGIN_ROOT,'plugin.json'),'{}');const generated=join(temp,'generated.json');await writeFile(generated,'{}');await symlink(generated,join(process.env.AGCF_PLUGIN_ROOT,'mcp_config.json'));
  await saveConnections({mcpEnabled:false});assert.deepEqual(JSON.parse(await readFile(generated,'utf8')),{mcpServers:{}});
- await saveConnections({mcpEnabled:true,nodeExecutable:process.execPath});assert.equal(JSON.parse(await readFile(generated,'utf8')).mcpServers.core_fixes_pdf.command,process.execPath);assert.equal(readConnections().mcpEnabled,true);
+ await saveConnections({mcpEnabled:true,nodeExecutable:process.execPath});const config=JSON.parse(await readFile(generated,'utf8')).mcpServers.core_fixes_pdf;assert.equal(config.command,process.execPath);assert.equal(config.args[0],join(process.env.AGCF_PLUGIN_ROOT,'sidecars','panel','research-mcp.mjs'));assert.equal(readConnections().mcpEnabled,true);
 });
 test('diagnostic errors never display local directories',()=>{
  const error=Object.assign(new Error('/Users/example/private/tool'),{code:'ENOENT'});assert.equal(safeConnectionError(error).includes('/Users/'),false);

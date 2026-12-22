@@ -13,8 +13,8 @@ const temp=await mkdtemp(join(tmpdir(),'agcf-pdf-browser-')),profile=join(temp,'
 for(const key of ['AGCF_TRANSLATE_URL','AGCF_TRANSLATE_MODEL','AGCF_TRANSLATE_API_KEY'])delete process.env[key];
 process.env.AGCF_ZOTERO_PROFILE=temp;
 process.env.AGCF_RESEARCH_DATA_DIR=join(temp,'research-state');
-const deliveries=[];
-const {configureAgentDelivery}=await import('../plugin/sidecars/panel/agent-context.mjs');configureAgentDelivery(async payload=>{deliveries.push(payload);return {ok:true,mode:'inserted'};});
+const deliveries=[],hostActions=[];
+const {configureAgentDelivery,configureHostActionDelivery}=await import('../plugin/sidecars/panel/agent-context.mjs');configureAgentDelivery(async payload=>{deliveries.push(payload);return {ok:true,mode:'inserted'};});configureHostActionDelivery(async payload=>{hostActions.push(payload);return {ok:true,mode:payload.hostAction==='focus'?'focused':'selected',path:temp};});
 const {startWebUi,preparePanel}=await import('../plugin/sidecars/panel/web-ui.mjs');
 const file=join(temp,'PDF 标注 #1%?.pdf');
 function fixture(){
@@ -38,7 +38,8 @@ async function evaluate(expression){const out=await send('Runtime.evaluate',{exp
 async function wait(expression){
  for(let i=0;i<200;i++){if(await evaluate(expression))return;await delay(100);}
  const state=await evaluate(`(()=>{const w=document.querySelector('[data-agcf-workbench]')?.shadowRoot?.querySelector('iframe[data-pdf]')?.contentWindow;return {message:w?.document.getElementById('agcf-pdf-state')?.textContent,page:w?.PDFViewerApplication?.page};})()`);
- throw Error('Timed out: '+expression+'; state='+JSON.stringify(state));
+ const reader=await evaluate(`(()=>{const w=window.pdfWindow,d=w?.document;return {label:d?.getElementById('ai-toggle-btn')?.textContent,mode:w?.PDFViewerApplication?.pdfViewer.annotationEditorMode,selection:w?.getSelection()?.toString(),panel:d?.body?.dataset.readerPanel,focus:d?.activeElement?.outerHTML?.slice(0,160),feedback:d?.querySelector('.agcf-review-feedback')?.textContent};})()`);
+ throw Error('Timed out: '+expression+'; state='+JSON.stringify({state,reader,errors}));
 }
 const shadow='document.querySelector("[data-agcf-workbench]")?.shadowRoot';
 async function reload(){const before=navigation;await send('Page.reload');for(let i=0;i<100&&navigation===before;i++)await delay(50);assert.ok(navigation>before);await ready();}
@@ -58,6 +59,22 @@ try{
  await wait('document.querySelector(".katex")');
  assert.ok(await evaluate('document.body.textContent.includes("Research test")'));
  console.log('PASS workbench file open, Markdown rendering and offline KaTeX');
+ await evaluate(`(()=>{const heading=document.querySelector('[data-wf-el=md-body] h1');const range=document.createRange();range.selectNodeContents(heading);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);heading.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));})()`);
+ await wait('document.getElementById("wf-selection-pill").style.display!=="none"');
+ await evaluate('document.getElementById("wf-sel-append-btn").click()');
+ await wait('document.querySelector(".agcf-comment-dialog")?.open');
+ await evaluate(`(()=>{const dialog=document.querySelector('.agcf-comment-dialog');dialog.querySelector('textarea').value='核对标题';[...dialog.querySelectorAll('button')].find(button=>button.textContent==='确认附注').click();})()`);
+ await wait('document.getElementById("wf-qt-items").textContent.includes("核对标题")');
+ assert.ok(await evaluate('document.getElementById("wf-qt-items").textContent.includes("Research test")'));
+ await evaluate('document.getElementById("wf-qt-clear-btn").click();window.getSelection().removeAllRanges()');
+ assert.equal(await evaluate('document.getElementById("wf-qt-items").children.length'),0);
+ console.log('PASS selected document comment remains visible in the quote tray until cleared');
+ await wait(`[...document.querySelectorAll('.agcf-file-actions button')].some(button=>button.textContent==='问本文'&&!button.hidden)`);
+ await evaluate(`(()=>{const button=[...document.querySelectorAll('.agcf-file-actions button')].find(button=>button.textContent==='问本文'&&!button.hidden);button.click();})()`);
+ await wait(`window.pdfAiChat?.getState().open&&window.appState.currentTarget===${JSON.stringify(markdown)}`);
+ assert.ok(await evaluate('document.getElementById("ai-chat-pane").textContent.includes("文档问答")'));
+ await evaluate('window.pdfAiChat.close()');
+ console.log('PASS non-PDF file opens plugin Q&A with generic document context');
  await evaluate('document.querySelector("[data-mode=edit]").click()');
  await wait('document.querySelector("textarea")');
  await evaluate(`(()=>{const editor=document.querySelector('textarea');editor.value='# Changed research note\\n';editor.dispatchEvent(new Event('input',{bubbles:true}));editor.dispatchEvent(new KeyboardEvent('keydown',{key:'s',metaKey:true,bubbles:true}));})()`);
@@ -69,7 +86,7 @@ try{
  await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
 
 
- await evaluate('[...document.querySelectorAll(".agcf-workbench-menu button")].find(button=>button.textContent==="左右分栏").click()');
+ await evaluate('document.getElementById("split-h-btn").click()');
  await wait('document.getElementById("wf-split-container").classList.contains("split-h")');
  await evaluate(`window.__agcfOpenResearchFile(${JSON.stringify(file)})`);
  await wait('document.querySelector(".wf-pdf-frame")?.contentWindow?.__agcfPdf?.ready');
@@ -79,7 +96,7 @@ try{
  console.log('PASS multi-pane workbench embeds the existing enhanced PDF reader');
  await evaluate(`(()=>{const old=window.__agcfHostAction;window.__agcfHostAction=async(action,payload)=>{window.lastHostRequest={action,payload};return {ok:true,mode:'opened'};};window.__agcfOpenNativeFile(${JSON.stringify(markdown)});window.__agcfRestoreHost=()=>window.__agcfHostAction=old;})()`);await wait('window.lastHostRequest?.action==="native"');assert.equal(await evaluate('window.lastHostRequest.payload.path'),markdown);await evaluate('window.__agcfRestoreHost()');
  await evaluate('void(window.commentResult=undefined,window.__agcfAskComment("quoted source").then(value=>window.commentResult=value))');
- await wait('document.querySelector(".agcf-comment-dialog")?.open');await evaluate(`(()=>{const d=document.querySelector('.agcf-comment-dialog');d.querySelector('textarea').value='请检查这一句';[...d.querySelectorAll('button')].find(b=>b.textContent==='添加评论').click();})()`);await wait('window.commentResult==="请检查这一句"');
+ await wait('document.querySelector(".agcf-comment-dialog")?.open');await evaluate(`(()=>{const d=document.querySelector('.agcf-comment-dialog');d.querySelector('textarea').value='请检查这一句';[...d.querySelectorAll('button')].find(b=>b.textContent==='确认附注').click();})()`);await wait('window.commentResult==="请检查这一句"');
  console.log('PASS native action targets the actual file and comment composer retains selected text with an editable comment');
 
  await wait('pdfWindow.pdfAiChat');
@@ -91,15 +108,30 @@ try{
  await evaluate('pdfWindow.pdfAiChat.openSettings()');
  await wait('pdfWindow.document.querySelector(".ai-settings-view")');
  assert.deepEqual(await evaluate(`(()=>{const w=pdfWindow,pane=w.document.getElementById('ai-chat-pane'),style=w.getComputedStyle(pane);return {position:style.position,background:style.backgroundColor,layout:w.getComputedStyle(w.document.querySelector('.ai-settings-view')).display};})()`),{position:'fixed',background:'rgb(250, 250, 250)',layout:'flex'});
- assert.ok(await evaluate(`(()=>{const w=pdfWindow,pane=w.document.getElementById('ai-chat-pane').getBoundingClientRect(),pdf=w.document.getElementById('outerContainer').getBoundingClientRect();return w.innerWidth<=760 || pdf.right<=pane.left+1;})()`),'PDF must reserve space for the AI pane');
+ assert.ok(await evaluate(`(()=>{const w=pdfWindow,pane=w.document.getElementById('ai-chat-pane').getBoundingClientRect(),pdf=w.document.getElementById('outerContainer').getBoundingClientRect();return w.innerWidth<=760 ? pdf.bottom<=pane.top+1 : pdf.right<=pane.left+1;})()`),'PDF must reserve space for the AI pane');
  const embedded=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-settings-fixed.png',Buffer.from(embedded.data,'base64'));
  await evaluate('pdfWindow.document.querySelector("[data-ai-back]").click();pdfWindow.document.getElementById("ai-toggle-btn").click()');
+ await wait('pdfWindow.PDFViewerApplication.pdfViewer.getPageView(0)?.renderingState===3 && pdfWindow.document.querySelector(".textLayer span")');
+ await delay(200);
  await evaluate(`(()=>{const d=pdfWindow.document,span=d.querySelector('.textLayer span'),range=d.createRange();range.selectNodeContents(span);const selected=pdfWindow.getSelection();selected.removeAllRanges();selected.addRange(range);d.dispatchEvent(new Event('selectionchange'));})()`);
- await wait('!pdfWindow.document.getElementById("agcf-selection-actions").hidden');
- assert.deepEqual(await evaluate('[...pdfWindow.document.querySelectorAll("#agcf-selection-actions button")].map(b=>b.textContent)'),['批注','高亮','翻译','评论引用','发给 Agent']);
- const selectedShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-selection-fixed.png',Buffer.from(selectedShot.data,'base64'));
- await evaluate('pdfWindow.document.getElementById("agcf-pdf-agent").click()');
- await wait('pdfWindow.document.getElementById("agcf-pdf-state").textContent.includes("主 Agent")');
+ await wait("pdfWindow.document.getElementById('ai-toggle-btn').textContent==='问这段'");
+ assert.equal(await evaluate("pdfWindow.document.querySelector('#agcf-selection-actions')"), null);
+ await evaluate("pdfWindow.document.getElementById('ai-toggle-btn').click()");
+ await wait("pdfWindow.pdfAiChat.getState().draftAttachments[0]?.text==='PDF annotation regression'");
+ await evaluate(`(()=>{const d=pdfWindow.document;d.querySelector('[data-ai-el="input"]').value='保持草稿';d.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));})()`);
+ await wait("pdfWindow.document.getElementById('ai-toggle-btn').getAttribute('aria-expanded')==='false'");
+ await evaluate("pdfWindow.document.getElementById('ai-toggle-btn').click()");
+ await wait("pdfWindow.document.querySelector('[data-ai-el=input]').value==='保持草稿'");
+ await evaluate("pdfWindow.document.querySelector('[data-ai-act=close-pane]').click()");
+ await wait("pdfWindow.document.getElementById('ai-toggle-btn').getAttribute('aria-expanded')==='false'");
+ await delay(180);
+ await evaluate(`(()=>{const d=pdfWindow.document,span=d.querySelector('.textLayer span'),range=d.createRange();range.selectNodeContents(span);pdfWindow.getSelection().removeAllRanges();pdfWindow.getSelection().addRange(range);d.dispatchEvent(new Event('selectionchange'));})()`);
+ await wait("!pdfWindow.document.getElementById('agcf-selection-menu')?.hidden");
+ await evaluate(`pdfWindow.document.querySelector('#agcf-selection-menu button:nth-child(2)').click()`);
+ await wait('pdfWindow.document.getElementById("agcf-delivery-notice")?.textContent.includes("已加入主对话草稿")');
+ await evaluate(`[...pdfWindow.document.querySelectorAll('#agcf-delivery-notice button')].find(button=>button.textContent==='查看草稿').click()`);
+ await delay(100);
+ assert.equal(hostActions.at(-1)?.hostAction,'focus');
  assert.ok(deliveries.at(-1).text.includes(file));assert.ok(deliveries.at(-1).text.includes('页码：1'));assert.ok(deliveries.at(-1).text.includes('PDF annotation regression'));
  const beforeLocate=await evaluate('({page:pdfWindow.PDFViewerApplication.page,scale:pdfWindow.PDFViewerApplication.pdfViewer.currentScaleValue,selection:pdfWindow.getSelection().toString(),frames:document.querySelectorAll(".wf-pdf-frame").length})');
  await evaluate('pdfWindow.document.getElementById("agcf-pdf-locate").click()');
@@ -113,7 +145,7 @@ try{
  assert.deepEqual(await evaluate(`[...document.querySelector('.active-pane .agcf-window-actions').querySelectorAll('button')].map(b=>b.textContent)`),['原生','移出']);
  const rootDrag=await evaluate(`(()=>{const row=document.querySelector('.wf-root-hdr[data-path]'),data=new DataTransfer();row.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:data}));const result={draggable:row.draggable,native:JSON.parse(data.getData('application/context-scope-item-cider')),reference:!!row.querySelector('.wf-row-reference')};row.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:data}));return result;})()`);assert.ok(rootDrag.draggable&&rootDrag.reference&&rootDrag.native.file.absoluteUri.startsWith('file:'));
  assert.ok(await evaluate(`(()=>{const b=document.getElementById('agcf-tree-locate').getBoundingClientRect(),tree=document.getElementById('tree-pane').getBoundingClientRect();return b.width>0&&b.left>=tree.left&&b.right<=tree.right;})()`));
- await evaluate('document.getElementById("agcf-tree-locate").click()');await wait('document.querySelector("#tree-stage .wf-located")');assert.equal(await evaluate('document.querySelector("#tree-stage .wf-located").dataset.path'),file);
+ await evaluate('document.getElementById("agcf-tree-locate").click()');await wait('document.querySelector("#tree-stage .wf-located")?.dataset.path==='+JSON.stringify(file));assert.equal(await evaluate('document.querySelector("#tree-stage .wf-located").dataset.path'),file);
  await evaluate('document.querySelector("#wf-pane-a .wf-tab").click()');await evaluate('document.getElementById("agcf-tree-locate").click()');await wait('document.querySelector("#tree-stage .wf-located")?.dataset.path==='+JSON.stringify(markdown));
  await evaluate('document.querySelector("#wf-pane-b .wf-tab").click()');
  console.log('PASS shared window actions, root-directory reference payload and active-pane tree locator');
@@ -145,15 +177,16 @@ try{
   }finally{if(nativeChild&&nativeChild.exitCode===null)nativeChild.kill();}
  }
 
- await evaluate(`pdfWindow.document.querySelector('#agcf-selection-actions button').click()`);
- await wait('pdfWindow.document.getElementById("commentManagerDialog").open');
- await evaluate('pdfWindow.document.getElementById("commentManagerCancelButton").click()');
- console.log('PASS CSP-compatible PDF settings, visible selection actions, native comment dialog and bound Agent context');
-
- await evaluate(`(()=>{const buttons=[...pdfWindow.document.querySelectorAll('button')];buttons.find(button=>button.textContent==='审阅').click();})()`);
- await wait('!pdfWindow.document.getElementById("agcf-review").hidden');
- await wait('/当前没有|第 1 页/.test(pdfWindow.document.getElementById("agcf-review").textContent)');
- console.log('PASS integrated review drawer reads current PDF annotations');
+ await evaluate(`(()=>{const d=pdfWindow.document,span=d.querySelector('.textLayer span'),range=d.createRange();range.selectNodeContents(span);pdfWindow.getSelection().removeAllRanges();pdfWindow.getSelection().addRange(range);d.dispatchEvent(new Event('selectionchange'));d.querySelector('#agcf-write-comment').click();})()`);
+ await wait('!pdfWindow.document.getElementById("agcf-comment-form").hidden');
+ assert.ok(await evaluate("pdfWindow.document.querySelector('#agcf-review blockquote').textContent.includes('PDF annotation regression')"));
+ assert.ok(await evaluate("pdfWindow.document.querySelector('.agcf-annotation-target') && !pdfWindow.document.getElementById('commentManagerDialog').open"));
+ await evaluate(`(()=>{const d=pdfWindow.document;d.querySelector('#agcf-comment-form textarea').value='阅读时写下的批注';d.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));d.getElementById('agcf-review-toggle').click();})()`);
+ assert.equal(await evaluate("pdfWindow.document.querySelector('#agcf-comment-form textarea').value"),'阅读时写下的批注');
+ await evaluate("void(pdfWindow.document.querySelector('#agcf-comment-form [type=submit]').click())");
+ await wait("pdfWindow.document.querySelector('#agcf-review article p')?.textContent==='阅读时写下的批注'");
+ assert.ok(await evaluate("pdfWindow.document.getElementById('ai-chat-pane').style.display==='none'"));
+ console.log('PASS PDF text comment keeps source visible, preserves a collapsed draft and saves with the excerpt');
  await delay(800);
  const previousNavigation=navigation;await send('Page.reload');await wait('document.readyState==="complete"');for(let i=0;i<100&&navigation===previousNavigation;i++)await delay(50);
  await wait('document.querySelector(".wf-pdf-frame")?.contentWindow?.__agcfPdf?.ready');
@@ -182,6 +215,10 @@ try{
  await wait('document.querySelector("[data-action=detect-connections]")');
  await wait('document.querySelector("[data-connection=node]")?.dataset.ok');
  assert.ok(await evaluate('document.body.textContent.includes("PDF 批注 MCP")'));
+ assert.ok(await evaluate(`['autoFollowOutputs','multiRowTabs','fileTreeSide'].every(key=>document.querySelector('[data-setting="'+key+'"]'))`));
+ assert.ok(await evaluate(`(async()=>{const response=await window.__agcfResearchFetch('/api/wf/defaults');const defaults=await response.json();return ['autoFollowOutputs','multiRowTabs','fileTreeSide'].every(key=>Object.hasOwn(defaults,key));})()`));
+ console.log('PASS workspace defaults are exposed in Settings and the workbench API');
+
  assert.equal(await evaluate('document.getElementById("agcf-settings").textContent.includes("/Users/")'),false);
  const settingsShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-auto-settings.png',Buffer.from(settingsShot.data,'base64'));
  console.log('PASS automatic cross-platform settings show connection status without directory text');

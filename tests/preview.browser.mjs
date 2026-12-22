@@ -141,6 +141,16 @@ try{
  const zip=new JSZip();zip.file('[Content_Types].xml','<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>DOCX preview smoke</w:t></w:r></w:p></w:body></w:document>');const docx=join(temp,'document.docx');await writeFile(docx,await zip.generateAsync({type:'nodebuffer'}));
  await open(docx);await wait(`${main}.textContent.includes('DOCX preview smoke')`);console.log('PASS DOCX layout');
  await open(new URL('./fixtures/preview-upstream.pptx',import.meta.url).pathname);await wait(`${main}.querySelector('#pptx-total')?.textContent !== '--' && Number(${main}.querySelector('#pptx-total')?.textContent)>0`);console.log('PASS PPTX slide rendering');
+ if(process.env.AGCF_PPTX_EDGE_SAMPLE){
+  await open(process.env.AGCF_PPTX_EDGE_SAMPLE);
+  await wait(`${main}.querySelector('#pptx-total')?.textContent !== '--' && Number(${main}.querySelector('#pptx-total')?.textContent)>0`);
+  assert.equal(await evaluate(`${main}.textContent.includes('已补足底边距')`),true);
+  if(process.env.AGCF_PPTX_SCREENSHOT){
+   const shot=await send('Page.captureScreenshot',{format:'png'});
+   await writeFile(process.env.AGCF_PPTX_SCREENSHOT,Buffer.from(shot.data,'base64'));
+  }
+  console.log('PASS edge-aligned PPTX text receives preview-only bottom space');
+ }
  const repo=join(temp,'repo');await mkdir(repo);const env={...process.env,GIT_AUTHOR_NAME:'Preview',GIT_AUTHOR_EMAIL:'preview@example.invalid',GIT_COMMITTER_NAME:'Preview',GIT_COMMITTER_EMAIL:'preview@example.invalid'};const git=(...args)=>execFileSync('git',['-C',repo,...args],{env,encoding:'utf8'});git('init','-q');await writeFile(join(repo,'a.txt'),Array.from({length:1200},(_,i)=>'line '+i).join('\n'));git('add','.');git('commit','-qm','browser commit');
  await evaluate(`window.__agcfWorkbench.openGit(${JSON.stringify(repo)})`);await wait(`${main}.querySelector('.commit')`);await evaluate(`${main}.querySelector('.commit').click()`);await wait(`${main}.querySelector('.diff-line.add')?.textContent.includes('+line 0')`);console.log('PASS Git commit list and default colored file diff');
  assert.ok(await evaluate(`(()=>{const row=${main}.querySelector('.diff-line.add');return getComputedStyle(row).backgroundColor!=='rgba(0, 0, 0, 0)' && !!row.querySelector('.line-number');})()`));

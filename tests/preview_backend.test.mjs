@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,rm,mkdir,symlink,truncate} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,rm,mkdir,symlink,truncate,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -8,7 +8,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import vm from 'node:vm';
 import {inspectFile} from '../plugin/sidecars/panel/preview-files.mjs';
 import {dispatch} from '../plugin/sidecars/panel/files.mjs';
-import {gitRead} from '../plugin/sidecars/panel/git-reader.mjs';
+import {gitRead,gitWrite} from '../plugin/sidecars/panel/git-reader.mjs';
 const helperSource=await readFile(new URL('../core/preview_helpers.js',import.meta.url),'utf8');
 const window={};vm.runInNewContext(helperSource,{window,URL});const helpers=window.__agcfPreviewHelpers;
 const fixture=async fn=>{const dir=await mkdtemp(join(tmpdir(),'agcf-preview-test-'));try{await fn(dir);}finally{await rm(dir,{recursive:true,force:true});}};
@@ -46,6 +46,7 @@ test('Git reads history, commit diff, file and working diff without touching bra
  git(dir,'init','-q','-b','main');const file='报告 #1.txt';await writeFile(join(dir,file),'first\n');git(dir,'add','--',file);git(dir,'commit','-qm','first');const initial=git(dir,'rev-parse','HEAD');
  await writeFile(join(dir,file),'second\n');git(dir,'add','--',file);git(dir,'commit','-qm','second');git(dir,'branch','another');
  await writeFile(join(dir,file),'third\n');const before=await readFile(join(dir,'.git/index'));const status=git(dir,'status','--porcelain');
+ const workingStatus=await gitRead({action:'status',path:join(dir,file)});assert.equal(workingStatus.root,await realpath(dir));assert.equal(workingStatus.clean,false);assert.match(workingStatus.text,/报告 #1.txt/);
  const history=await gitRead({action:'history',path:join(dir,file)});assert.equal(history.commits.length,2);assert.equal(history.commits[0].subject,'second');
  const commit=await gitRead({action:'commit',path:dir,commit:history.commits[0].id});assert.ok(commit.text.includes('+second'));assert.ok(commit.files.includes(file));
  const summary=await gitRead({action:'commit',path:dir,commit:history.commits[0].id,summaryOnly:true});assert.ok(!summary.text.includes('diff --git'));assert.ok(summary.text.includes('second'));assert.equal(summary.stats.find(s=>s.file===file).added,1);assert.equal(summary.stats.find(s=>s.file===file).deleted,1);
@@ -59,6 +60,21 @@ test('Git reads history, commit diff, file and working diff without touching bra
  await assert.rejects(gitRead({action:'history',path:dir,ref:'--all'}),/分支不存在/);
  await assert.rejects(gitRead({action:'file',path:dir,commit:initial,file:'../secret'}),/仓库内/);
  await assert.rejects(gitRead({action:'commit',path:dir,commit:'HEAD; touch x'}),/有效提交/);
+}));
+test('Git local stage, unstage and commit keep file scope and validate input',()=>fixture(async dir=>{
+ git(dir,'init','-q','-b','main');git(dir,'config','user.name','Preview Test');git(dir,'config','user.email','test@example.invalid');
+ const file=join(dir,'报告 #1.txt');await writeFile(file,'first\n');git(dir,'add','--','报告 #1.txt');git(dir,'commit','-qm','initial');
+ await writeFile(file,'second\n');
+ await assert.rejects(gitWrite({action:'stage',path:file,file:join(dir,'..','outside.txt')}),/仓库内/);
+ await gitWrite({action:'stage',path:file,file});assert.notEqual(git(dir,'diff','--cached','--name-only'),'');
+ await gitWrite({action:'unstage',path:file,file});assert.equal(git(dir,'diff','--cached','--name-only'),'');
+ await assert.rejects(gitWrite({action:'commit',path:file,message:'empty'}),/没有已暂存/);
+ await gitWrite({action:'stage',path:file,file});
+ await assert.rejects(gitWrite({action:'commit',path:file,message:'bad\nmessage'}),/单行/);
+ await gitWrite({action:'commit',path:file,message:'update report'});
+ assert.equal(git(dir,'log','-1','--format=%s'),'update report');assert.equal(git(dir,'status','--porcelain'),'');
+ await rm(file);await gitWrite({action:'stage',path:file,file});assert.notEqual(git(dir,'diff','--cached','--name-only'),'');
+ await gitWrite({action:'unstage',path:file,file});assert.equal(git(dir,'diff','--cached','--name-only'),'');
 }));
 test('Git empty repo and nonrepository report recoverable states',()=>fixture(async dir=>{
  await assert.rejects(gitRead({action:'history',path:dir}),/不属于 Git/);git(dir,'init','-q');assert.equal((await gitRead({action:'history',path:dir})).empty,true);

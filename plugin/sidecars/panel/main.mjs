@@ -259,12 +259,34 @@ function parseHubOrigin(text, started) {
   } catch {}
 }
 
-async function currentHubOrigin() {
-  if (process.platform !== 'darwin') return undefined;
+async function currentHubOrigin(targets = []) {
+  if (!['darwin', 'win32'].includes(process.platform)) return undefined;
   // Antigravity 2.40 logs the current HTTP hub origin in AuthBootstrap.
   // Bind it to this debug instance instead of accepting arbitrary local pages.
   const debug = await stat(debugPath).catch(() => null);
   if (!debug) return undefined;
+  if (process.platform === 'win32') {
+    // Windows 2.42 uses HTTP too, but does not write the Mac AuthBootstrap log.
+    // Bind the candidate to this launch's official discovery file and live hub.
+    for (const target of targets) {
+      try {
+        if (target.type !== 'page') continue;
+        const url = new URL(target.url);
+        const port = Number(url.port);
+        if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password
+          || !Number.isInteger(port) || port < 1 || port > 65535) continue;
+        const discovery = join(homedir(), '.gemini', 'antigravity', 'daemon', `hub_${port}.json`);
+        const info = await stat(discovery);
+        if (info.mtimeMs < debug.mtimeMs - 3000) continue;
+        const hub = JSON.parse(await readFile(discovery, 'utf8'));
+        if (hub.httpPort !== port || !Number.isInteger(hub.pid) || hub.pid < 1
+          || (hub.subclientType !== undefined && hub.subclientType !== 'hub')) continue;
+        process.kill(hub.pid, 0);
+        return url.origin;
+      } catch {}
+    }
+    return undefined;
+  }
   try {
     const log = await stat(mainLog);
     if (hubLogCache?.debug === debug.mtimeMs && hubLogCache?.log === log.mtimeMs) return hubLogCache.origin;
@@ -307,7 +329,7 @@ async function tick() {
   if (!response.ok) return;
   const discovered = await response.json();
   const hubOrigin = discovered.some(target => target.type === 'page' && target.url?.startsWith('http://127.0.0.1:'))
-    ? await currentHubOrigin() : undefined;
+    ? await currentHubOrigin(discovered) : undefined;
   const targets = discovered.filter(target => validTarget(target, port, hubOrigin));
   const visible = new Set(targets.map(target => target.webSocketDebuggerUrl));
   for (const [url, session] of sessions) {

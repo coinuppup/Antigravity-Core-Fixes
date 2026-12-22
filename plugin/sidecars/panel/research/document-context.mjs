@@ -1,9 +1,11 @@
 import {readFile,stat} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {resourceURL} from '../resources.mjs';
 
 const require=createRequire(import.meta.url);
-const JSZip=require('../../../../assets/jszip.min.js');
+const JSZip=require(fileURLToPath(resourceURL('assets/jszip.min.js')));
 const textTypes=new Set(['.md','.markdown','.txt','.tex','.bib','.json','.jsonl','.yaml','.yml','.xml','.html','.htm','.css','.js','.mjs','.cjs','.ts','.tsx','.jsx','.py','.sh','.c','.h','.cpp','.hpp','.java','.rs','.go','.sql','.csv','.tsv','.svg']);
 const officeTypes=new Set(['.docx','.pptx','.xlsx']);
 const imageTypes=new Map([['.png','image/png'],['.jpg','image/jpeg'],['.jpeg','image/jpeg'],['.webp','image/webp']]);

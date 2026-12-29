@@ -188,11 +188,13 @@ Core Fixes 使用一个插件标签，内部切换文件、PDF、Git 与设置�
 
 Core Fixes 的顶部入口增加 **工作台**。工作台提供多栏布局、标签拖动与固定、布局恢复，以及 Markdown、LaTeX 和源码编辑。PDF 栏使用现有增强阅读器，Word 和 PowerPoint 复用已有预览实现。Markdown 支持离线 KaTeX 与 Mermaid，HTML 和音视频可在工作台预览。
 
-PDF 工具栏直接显示阅读、批注、高亮、文字、手绘、“问本文”、文件定位、下载标注副本和刷新预览。选中文字后在选区旁显示翻译、发送给 Agent、追加评论和“问这段”；后者在右侧打开当前 PDF 的独立问答。少用的下划线、删除线和区域批注归入工具栏末端的“更多标注”图标。页码区旁的“定位源码”在具备 SyncTeX 时显示；选中文字后可直接跳转，也可先点按钮再点正文。TeX 文件操作区的“定位 PDF”从当前选区或编辑器光标所在行跳到编译结果。重编译后自动刷新可读的 PDF，并恢复阅读位置。人工标注、审阅工具和 MCP 采用文件版本校验与统一文档写入，外部修改会进入冲突处理。
+PDF 工具栏直接显示阅读、批注、高亮、文字、手绘、“问本文”、文件定位、下载标注副本和刷新预览。选中文字后在选区旁显示翻译、发送给 Agent、追加评论和“问这段”；后者在右侧打开当前 PDF 的独立问答。少用的下划线、删除线和区域批注归入工具栏末端的“更多标注”图标。“定位源码”在缺少同步信息时会置灰，悬停可查看原因。选中文字后可直接跳转，也可先点按钮再点正文。TeX 文件操作区的“定位 PDF”从当前选区或编辑器光标所在行跳到编译结果。重编译后自动刷新可读的 PDF，并恢复阅读位置。人工标注、审阅工具和 MCP 采用文件版本校验与统一文档写入，外部修改会进入冲突处理。
 
 **AI** 面板包含模型配置、页范围、对话历史、修改提问、重新生成、取消、导出和 MinerU 解析。Python 图表分析默认先显示代码并等待批准。模型连接需要在面板中配置服务地址与模型，MinerU 云端解析需要 Token。解析缓存和对话保存在用户级 `sidecar_data/antigravity-core-fixes-panel/`。
 
-开发版依赖位于 `plugin/sidecars/panel/package.json`，安装脚本会按锁文件执行 `npm ci --omit=dev --ignore-scripts`。本机使用 `.local/research-venv` 提供 PyMuPDF、NumPy 和 Matplotlib。其他安装可通过 `PDF_AI_PYTHON_BIN` 指定具备这些包的解释器。SyncTeX 需要 TeX 编译输出对应的 `.synctex.gz`。
+默认通过增强工作台打开 TeX，也可在设置中改回原生视图。双向定位会在当前项目内查找源码、PDF 和编译索引，按相对路径匹配，支持分开存放。若同一章节对应多个编译结果，会优先复用已打开的 PDF，仍有多个候选时再显示选择列表。
+
+开发版依赖位于 `plugin/sidecars/panel/package.json`，安装脚本会按锁文件执行 `npm ci --omit=dev --ignore-scripts`。本机使用 `.local/research-venv` 提供 PyMuPDF、NumPy 和 Matplotlib。其他安装可通过 `PDF_AI_PYTHON_BIN` 指定具备这些包的解释器。使用 `-synctex=1` 编译并保留对应的 `.synctex.gz` 或 `.synctex` 索引。
 
 界面入口、兼容处理和验证范围见 [科研工作台迁移说明](docs/ux/20261209-research-workbench.md)。
 

@@ -121,6 +121,7 @@
   }
 
   const layoutPrefs = loadLayoutPrefs();
+  let syncTexLayout = 'auto';
   const panes = {
     a: { id: 'a', openTabs: loadPersistedTabs(TABS_STORAGE_KEY), activeTabPath: '', renderSeq: 0 },
     b: { id: 'b', openTabs: loadPersistedTabs(TABS_B_STORAGE_KEY), activeTabPath: '', renderSeq: 0 },
@@ -1870,6 +1871,26 @@
   window.addEventListener('blur',()=>setTimeout(()=>{const frame=document.activeElement;if(frame?.tagName==='IFRAME'){const pane=frame.closest('.wf-pane');const pid=ALL_PANE_IDS.find(id=>paneDom[id]?.pane===pane);if(pid)setActivePane(pid);}},0));
   window.__agcfResearchReady=false;
   window.__agcfWorkbenchNotice=showToast;
+  window.__agcfWorkspaceRoots=()=>[...state.workspaceUris];
+  // Preserve the originating pane and reuse open documents, including drafts.
+  window.__agcfOpenSyncTarget=async(path,line=0,origin=state.activePaneId)=>{
+    const owner=getVisiblePaneIds().find(id=>panes[id].openTabs.some(tab=>normKey(tab.path)===normKey(path)));
+    if(!owner&&syncTexLayout==='auto'&&layoutPrefs.splitMode==='none'&&!Viewers.hasUnsavedPdf?.()){
+      await setSplitMode('h',{silent:true,focusPane:origin});
+    }
+    const paneId=owner||(syncTexLayout==='current'?origin:getNextVisiblePaneId(origin));
+    const opened=await openLocalPath(path,{paneId,line,nativeHandoff:true,silentToast:true,strict:true});
+    if(!opened)throw Error('未能打开定位目标，请检查编译结果。');
+    if(line){
+      const stage=paneDom[paneId].docStage;
+      const editor=stage.querySelector('[data-wf-el="editor"]');
+      const marked=stage.querySelector('tr[data-source-target]')?.dataset.line;
+      const actual=editor?editor.value.slice(0,editor.selectionStart).split('\n').length:Number(marked);
+      if(actual!==line)throw Error('源码行号与排版结果不符，请重新编译后再定位。');
+      showToast('已定位到 '+getActiveTab(paneId).name+' · 第 '+line+' 行');
+    }
+    return paneId;
+  };
   window.__agcfOpenResearchFile=(path,line=0,paneId=state.activePaneId,{nativeHandoff=false}={})=>
     openLocalPath(nativeHandoff?path:path+(line?'#L'+line:''),{paneId,nativeHandoff,line});
 
@@ -3011,7 +3032,7 @@
   }
 
   // Quick-Open & External Open
-  async function openLocalPath(rawPath, { silentToast = false, paneId = null, nativeHandoff = false, line = 0 } = {}) {
+  async function openLocalPath(rawPath, { strict = false, silentToast = false, paneId = null, nativeHandoff = false, line = 0 } = {}) {
     const path = nativeHandoff ? rawPath : String(rawPath || '').trim();
     if (!path) return false;
     try {
@@ -3032,12 +3053,19 @@
         } else {
           await openFileTab({ ...res.file, targetLine: Number(res.line || 0) || 0 }, { paneId: targetPane || paneId });
         }
+        const target=getTargetPaneId(targetPane || paneId);
+        const load=panes[target].documentLoad;
+        if (load?.status==='error') throw Error(load.message);
+        if (strict && (normKey(panes[target].activeTabPath)!==normKey(res.file.path) || load?.status!=='ready')) {
+          throw Error('定位已中断，当前标签已改变。');
+        }
         if (!silentToast) {
           showToast(res.healedFrom ? `Path healed · ${res.file.name}` : `Opened · ${res.file.name}`);
         }
         return true;
       }
     } catch (err) {
+      if (strict) throw err;
       if (!silentToast) showToast(err?.message || 'Cannot open file');
     }
     return false;
@@ -5188,6 +5216,7 @@
     const restored = await restoreSessionFromDisk();
     try {
       const defaults = await apiGetJson('/api/wf/defaults');
+      syncTexLayout = defaults.syncTexLayout || 'auto';
       const signature = JSON.stringify([defaults.autoFollowOutputs, defaults.multiRowTabs, defaults.fileTreeSide]);
       const previous = scopedStorage.getItem('agcf-workbench-defaults-applied');
       const preserveLegacy = previous === null && scopedStorage.getItem(LAYOUT_STORAGE_KEY) !== null;

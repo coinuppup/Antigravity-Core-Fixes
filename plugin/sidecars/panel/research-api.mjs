@@ -11,6 +11,7 @@ import {
   documentActivity,
 } from "./document-activity.mjs";
 import { readFile, readdir, realpath, stat } from "node:fs/promises";
+import {resolveLatexProject} from './latex-project.mjs';
 import { join,extname } from "node:path";
 import {supportsDocumentContext} from './research/document-context.mjs';
 import { homedir } from "node:os";
@@ -36,7 +37,6 @@ import {
   forwardSearch,
   loadSidecarBackup,
   saveSidecarBackup,
-  findSyncTexFile,
   findSynctexBinary,
 } from "./research/pdf/synctex.mjs";
 import {
@@ -258,12 +258,10 @@ export async function researchRpc(input = {}) {
     return { json: await annotationOperation(route.split("/").pop(), data) };
   if (route === "/api/synctex/info") {
     const path = await resolvePdf(data);
-    return {
-      json: {
-        available: Boolean(findSyncTexFile(path)),
-        hasCli: Boolean(findSynctexBinary()),
-      },
-    };
+    const hasCli=Boolean(findSynctexBinary());
+    const match=await resolveLatexProject({pdfPath:path,workspaceUris:data.workspaceUris});
+    return {json:{available:match.ok||Boolean(match.choices?.length),hasCli,
+      reason:hasCli ? match.reason : '找不到 SyncTeX，请检查 LaTeX 连接设置。'}};
   }
   if (route === "/api/synctex/inverse") {
     const path = await resolvePdf(data);
@@ -273,6 +271,7 @@ export async function researchRpc(input = {}) {
         Number(data.page),
         Number(data.x),
         Number(data.y),
+        data,
       ),
     };
   }
@@ -287,6 +286,7 @@ export async function researchRpc(input = {}) {
       data.texFile,
       Number(data.line),
       Number(data.column) || 0,
+      data,
     );
     if (target.ok) publishJumpEvent({ ...target, conversationId });
     return { json: target };
@@ -308,7 +308,8 @@ export async function researchRpc(input = {}) {
   if (route === "/api/wordcount") {
     const path = localFilePath(data.path || data.pdfPath);
     if (/\.(tex|pdf)$/i.test(path)) {
-      const result = analyzeWordCount(path);
+      const match=/\.pdf$/i.test(path) && await resolveLatexProject({pdfPath:path,workspaceUris:data.workspaceUris});
+      const result = analyzeWordCount(path,match?.ok?join(match.project.root,match.project.main):undefined);
       if (result.stats || !result.ok) return { json: result };
       const extracted = await extractCleanPdfPages(path, aiOptions);
       return {

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 from launch_environment import launch_environment, system_proxy_environment, mac_proxy_command
-from runtime_policy import runtime_audit, harden_dashboard
+from runtime_policy import CORE_MODULES, runtime_audit, harden_dashboard
 from proxy_clients import Selection, select_client_proxy, ensure_clash_running
 import proxy_fallback
 from tempfile import NamedTemporaryFile, TemporaryDirectory
@@ -31,7 +31,6 @@ ASSETS = (
     'Chart.js.LICENSE.md',
     'licenses/antigravity-file-preview-MIT.txt',
 )
-CORE_MODULES = ('desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js')
 
 
 def read_json(path):

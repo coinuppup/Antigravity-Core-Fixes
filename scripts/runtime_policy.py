@@ -12,6 +12,11 @@ from tempfile import NamedTemporaryFile
 from datetime import datetime, timezone
 
 
+CORE_MODULES = (
+    'desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'agent_composer.js',
+    'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js',
+)
+
 def read_object(path):
     value = json.loads(Path(path).read_text(encoding='utf-8-sig'))
     if not isinstance(value, dict):
@@ -164,9 +169,15 @@ def runtime_audit(source, destination, home=None, platform=None, environ=None):
              ('plugin.json', 'plugin/panel.json'),
              ('runtime/navigation.cjs', 'plugin/runtime/navigation.cjs'),
              ('sidecars/panel/sidecar.json', 'plugin/sidecars/panel/sidecar.json')]
-    for name in ('desktop_compat.js', 'preview_helpers.js', 'office_router.js', 'chat_enhancer.js', 'preview_workbench.js', 'cross_project_tree.js'):
+    for name in CORE_MODULES:
         pairs.append(('core/' + name, 'core/' + name))
-    for name in ('main.mjs', 'resources.mjs', 'files.mjs', 'preview-files.mjs', 'git-reader.mjs', 'web-ui.mjs', 'pdf-documents.mjs', 'pdf-viewer.mjs', 'native-data.mjs', 'cdp.mjs'):
+    for name in (
+        'main.mjs', 'resources.mjs', 'files.mjs', 'preview-files.mjs', 'git-reader.mjs',
+        'web-ui.mjs', 'pdf-documents.mjs', 'pdf-viewer.mjs', 'native-data.mjs', 'cdp.mjs',
+        'latex-project.mjs', 'source-pdf.mjs', 'reader-settings.mjs', 'connection-settings.mjs',
+        'research-api.mjs', 'research-client.js', 'research-pdf.js', 'research/pdf/synctex.mjs',
+        'research/pdf/wordcount.mjs', 'workbench-adapter.js', 'research/workspace/app.js',
+    ):
         pairs.append(('sidecars/panel/' + name, 'plugin/sidecars/panel/' + name))
     for resource in (source / 'assets/pdfjs').rglob('*'):
         if resource.is_file():

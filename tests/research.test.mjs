@@ -73,7 +73,7 @@ test('real LaTeX compile, SyncTeX forward/inverse and file change detection',{sk
  assert.equal((await researchRpc({route:'/api/synctex/jump_poll',conversationId:'chat-b',data:{pdfPath:path,since:0}})).json.event,null);
 
  const inverse=(await researchRpc({route:'/api/synctex/inverse',data:{pdfPath:path,page:1,x:forward.x,y:forward.y}})).json;
- assert.equal(inverse.ok,true);assert.equal(inverse.texFile,tex);
+ assert.equal(inverse.ok,true);assert.equal(inverse.texFile,await realpath(tex));
  const session=await readPdfDocument({path});assert.equal((await checkPdfDocument({id:session.id})).changed,false);
  await writeFile(tex,'\\documentclass{article}\n\\begin{document}\nChanged compiled paragraph.\n\\end{document}\n');
  execFileSync(pdflatex,['-interaction=nonstopmode','-synctex=1','-output-directory='+root,tex],{stdio:'pipe'});

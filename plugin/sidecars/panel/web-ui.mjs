@@ -44,7 +44,7 @@ export async function panelRpc({method,args=[],conversationId,mode}={}){
     rememberActivePdf(typeof conversationId==='string'?conversationId:'',info.path);
     const key=(typeof conversationId==='string'?conversationId:'')+':pdf';const previous=contexts.get(key);
     // In-view navigation remembers the path without issuing an external reopen.
-    contexts.set(key,{mode:'pdf',path:info.path,created:Date.now(),revision:previous?.revision||0});while(contexts.size>64)contexts.delete(contexts.keys().next().value);return {remembered:true};
+    contexts.set(key,{mode:'pdf',path:info.path,created:Date.now(),requestCreated:previous?.requestCreated??previous?.created,revision:previous?.revision||0});while(contexts.size>64)contexts.delete(contexts.keys().next().value);return {remembered:true};
   }
   if(method==='context'){
     const value=contexts.get((typeof conversationId==='string'?conversationId:'')+':'+panelMode(mode));
@@ -85,6 +85,11 @@ export const startSource=String.raw`(async()=>{
       enterWorkbench();return;
     }
     if(unified&&initial)mode=initial.mode;
+    function rememberRequest(value){
+      // Transfer only the request which actually opened this reader.
+      window.__agcfReaderRequest=value ? (value.requestCreated??value.created)+':'+value.revision : '';
+    }
+    rememberRequest(initial);
     let revision=initial?.revision||0;
     const query=new URL(location.href).searchParams;
     let path=query.get('path')||initial?.path;
@@ -112,7 +117,7 @@ export const startSource=String.raw`(async()=>{
           enterWorkbench();return;
         }
         document.getElementById('agcf-handoff-wait')?.remove();
-        revision=latest.revision;if(unified)mode=latest.mode;
+        rememberRequest(latest);revision=latest.revision;if(unified)mode=latest.mode;
         document.getElementById('agcf-settings')?.setAttribute('hidden','');
         if(mode!=='pdf'||window.__agcfLastPdfPath!==latest.path)open(latest.path);
       }catch{}finally{checking=false;}
@@ -131,7 +136,7 @@ export const shellSource=String.raw`(()=>{
    windowActions.replaceChildren(native,popout);windowActions.hidden=false;
    return ()=>{if(windowActions.contains(native)){windowActions.replaceChildren();windowActions.hidden=true;}};
  };
- const settings=document.createElement('section');settings.id='agcf-settings';settings.hidden=true;settings.innerHTML="<div class=\"agcf-settings-layout\"><header class=\"agcf-settings-heading\"><h1>设置</h1></header><section class=\"agcf-pref-group\" aria-labelledby=\"agcf-preferences-title\"><h2 id=\"agcf-preferences-title\">阅读与预览</h2><label>默认 PDF 阅读器<select data-setting=\"defaultPdfReader\"><option value=\"native\">原生阅读器</option><option value=\"enhanced\">增强阅读器（标注与翻译）</option></select></label><label>工具栏密度<select data-setting=\"toolbarDensity\"><option value=\"compact\">紧凑</option><option value=\"comfortable\">舒适</option></select></label><label>外观<select data-setting=\"theme\"><option value=\"system\">跟随系统</option><option value=\"light\">亮色</option><option value=\"dark\">暗色</option></select></label><label>显示选区翻译按钮<input type=\"checkbox\" role=\"switch\" data-setting=\"showTranslation\"></label><label>显示文件定位按钮<input type=\"checkbox\" role=\"switch\" data-setting=\"showFileLocator\"></label><label>默认自动跟随输出<input type=\"checkbox\" role=\"switch\" data-setting=\"autoFollowOutputs\"></label><label>默认使用多行标签页<input type=\"checkbox\" role=\"switch\" data-setting=\"multiRowTabs\"></label><label>文件树默认位置<select data-setting=\"fileTreeSide\"><option value=\"left\">左侧</option><option value=\"right\">右侧</option></select></label><p role=\"status\" id=\"agcf-settings-status\"></p></section></div>";document.body.append(settings);
+ const settings=document.createElement('section');settings.id='agcf-settings';settings.hidden=true;settings.innerHTML="<div class=\"agcf-settings-layout\"><header class=\"agcf-settings-heading\"><h1>设置</h1></header><section class=\"agcf-pref-group\" aria-labelledby=\"agcf-preferences-title\"><h2 id=\"agcf-preferences-title\">阅读与预览</h2><label>默认 PDF 阅读器<select data-setting=\"defaultPdfReader\"><option value=\"native\">原生阅读器</option><option value=\"enhanced\">增强阅读器（标注与翻译）</option></select></label><label>默认 TeX 编辑器<select data-setting=\"defaultTexEditor\"><option value=\"native\">原生编辑器</option><option value=\"enhanced\">增强编辑器</option></select></label><label>PDF 与 TeX 双向定位<select data-setting=\"syncTexLayout\"><option value=\"auto\">自动分栏</option><option value=\"adjacent\">优先已有相邻栏</option><option value=\"current\">当前栏</option></select></label><label>工具栏密度<select data-setting=\"toolbarDensity\"><option value=\"compact\">紧凑</option><option value=\"comfortable\">舒适</option></select></label><label>外观<select data-setting=\"theme\"><option value=\"system\">跟随系统</option><option value=\"light\">亮色</option><option value=\"dark\">暗色</option></select></label><label>显示选区翻译按钮<input type=\"checkbox\" role=\"switch\" data-setting=\"showTranslation\"></label><label>显示文件定位按钮<input type=\"checkbox\" role=\"switch\" data-setting=\"showFileLocator\"></label><label>默认自动跟随输出<input type=\"checkbox\" role=\"switch\" data-setting=\"autoFollowOutputs\"></label><label>默认使用多行标签页<input type=\"checkbox\" role=\"switch\" data-setting=\"multiRowTabs\"></label><label>文件树默认位置<select data-setting=\"fileTreeSide\"><option value=\"left\">左侧</option><option value=\"right\">右侧</option></select></label><p role=\"status\" id=\"agcf-settings-status\"></p></section></div>";document.body.append(settings);
  window.__agcfSetSection=section=>{windowActions.hidden=section!=='pdf'||!windowActions.childElementCount;for(const button of nav.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.section===section));};
  const rpc=(method,args=[])=>window.__agcfPanelRpc(method,args);
  const locationPanel=document.createElement('aside');locationPanel.id='agcf-location';locationPanel.hidden=true;locationPanel.setAttribute('aria-label','当前文件位置');locationPanel.innerHTML='<header><strong>文件位置</strong><button type="button" aria-label="收起文件位置">关闭</button></header><div id="agcf-location-path"></div><div id="agcf-location-list" role="list"></div>';document.body.append(locationPanel);

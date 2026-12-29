@@ -518,7 +518,7 @@ function buildSectionBreakdown(rootDir, orderedChunks) {
     .filter((seg) => seg.wordCount > 0 || seg.cjkWithPunct > 0);
 }
 
-export function analyzeWordCount(targetPath) {
+export function analyzeWordCount(targetPath, companion) {
   if (!targetPath || typeof targetPath !== 'string') {
     return { ok: false, error: 'Missing target path' };
   }
@@ -529,7 +529,7 @@ export function analyzeWordCount(targetPath) {
 
   const ext = extname(absTarget).toLowerCase();
   const isTexInput = ext === '.tex';
-  const texRoot = isTexInput ? absTarget : findCompanionTex(absTarget);
+  const texRoot = isTexInput ? absTarget : companion || findCompanionTex(absTarget);
 
   let pdfMtimeMs = 0;
   if (!isTexInput) {

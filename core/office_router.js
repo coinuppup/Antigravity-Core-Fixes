@@ -181,7 +181,7 @@
 
     // Tier 1: React Fiber on breadcrumbs navigation (authoritative in Workspace mode)
     try {
-      const nav = visible('nav[aria-label="File path breadcrumbs"]');
+      const nav = visible(window.__agcfPreviewHelpers?.fileSelectors?.breadcrumbs || 'nav[aria-label="File path breadcrumbs"]');
       if (nav) {
         for (const k in nav) {
           if (k.startsWith('__reactFiber$')) {
@@ -200,7 +200,7 @@
 
     // Tier 2: React Fiber on file viewer region
     try {
-      const region = visible('[role="region"][aria-label="File Viewer"]');
+      const region = visible(window.__agcfPreviewHelpers?.fileSelectors?.viewer || '[role="region"][aria-label="File Viewer"]');
       if (region) {
         for (const k in region) {
           if (k.startsWith('__reactFiber$')) {

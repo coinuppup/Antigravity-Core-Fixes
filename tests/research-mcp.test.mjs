@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 
 const server=fileURLToPath(new URL('../plugin/sidecars/panel/research-mcp.mjs',import.meta.url));
@@ -18,6 +19,13 @@ test('PDF MCP accepts modern discovery followed by tool listing',()=>{
  assert.equal(responses[0].result.resultType,'complete');
  assert.ok(responses[0].result.supportedVersions.includes('2026-07-28'));
  assert.equal(responses[1].result.resultType,'complete');
+ const manifest=JSON.parse(readFileSync(new URL('../plugin/panel.json',import.meta.url),'utf8'));
+ const config=JSON.parse(readFileSync(new URL('../plugin/mcp_config.json',import.meta.url),'utf8'));
+ const [id]=Object.keys(config.mcpServers);
+ for(const tool of responses[1].result.tools){
+   const qualified='mcp_'+manifest.name+'_'+id+'_'+tool.name;
+   assert.ok(qualified.length<=64,qualified);
+ }
  assert.equal(responses[1].result.tools.length,7);
 });
 

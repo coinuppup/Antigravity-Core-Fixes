@@ -51,6 +51,7 @@ try{
 
  const markdown=join(temp,'notes.md');
  await writeFile(markdown,'# Research test\n\nEquation $x^2$\n\n```mermaid\ngraph LR\nA-->B\n```\n');
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
  await send('Page.navigate',{url:origin+'/workbench?token=test&workspace='+encodeURIComponent(JSON.stringify(['file://'+temp]))});
  await wait('typeof window.__agcfOpenResearchFile==="function"');
  await wait('document.getElementById("tree-stage").textContent.includes('+JSON.stringify(temp.split('/').pop())+')');
@@ -215,8 +216,8 @@ try{
  await wait('document.querySelector("[data-action=detect-connections]")');
  await wait('document.querySelector("[data-connection=node]")?.dataset.ok');
  assert.ok(await evaluate('document.body.textContent.includes("PDF 批注 MCP")'));
- assert.ok(await evaluate(`['autoFollowOutputs','multiRowTabs','fileTreeSide'].every(key=>document.querySelector('[data-setting="'+key+'"]'))`));
- assert.ok(await evaluate(`(async()=>{const response=await window.__agcfResearchFetch('/api/wf/defaults');const defaults=await response.json();return ['autoFollowOutputs','multiRowTabs','fileTreeSide'].every(key=>Object.hasOwn(defaults,key));})()`));
+ assert.ok(await evaluate(`['autoFollowOutputs','multiRowTabs','fileTreeSide','defaultTexEditor','syncTexLayout'].every(key=>document.querySelector('[data-setting="'+key+'"]'))`));
+ assert.ok(await evaluate(`(async()=>{const response=await window.__agcfResearchFetch('/api/wf/defaults');const defaults=await response.json();return ['autoFollowOutputs','multiRowTabs','fileTreeSide','defaultTexEditor','syncTexLayout'].every(key=>Object.hasOwn(defaults,key));})()`));
  console.log('PASS workspace defaults are exposed in Settings and the workbench API');
 
  assert.equal(await evaluate('document.getElementById("agcf-settings").textContent.includes("/Users/")'),false);
@@ -255,5 +256,40 @@ try{
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
 
  const shot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-research-workbench.png',Buffer.from(shot.data,'base64'));
+ // Exercise the actual standalone -> workbench transition, including the poll
+ // that used to steal focus after a successful inverse search.
+ const {findSynctexBinary}=await import('../plugin/sidecars/panel/research/pdf/synctex.mjs');
+ const {execFileSync}=await import('node:child_process');
+ const {dirname}=await import('node:path');
+ const {existsSync}=await import('node:fs');
+ const binary=findSynctexBinary();
+ const compiler=binary&&join(dirname(binary),process.platform==='win32'?'pdflatex.exe':'pdflatex');
+ if(compiler&&existsSync(compiler)){
+   const output=join(temp,'book.pdf');
+   await writeFile(join(temp,'book.tex'),'\\documentclass{article}\n\\begin{document}\n\\input{part}\n\\end{document}\n');
+   await writeFile(join(temp,'part.tex'),'% included chapter\n\nReference sentence for inverse search.\\par\n');
+   execFileSync(compiler,['-no-shell-escape','-halt-on-error','-interaction=batchmode','-synctex=1','book.tex'],{cwd:temp,stdio:'pipe'});
+   preparePanel({conversationId:'fixture-reader',mode:'pdf',path:output});
+   await send('Page.navigate',{url:origin+'/?token=test&workspace='+encodeURIComponent(JSON.stringify([temp]))});
+   await ready();
+   await wait('pdfWindow.document.querySelector("#agcf-pdf-tex-locate")?.dataset.available==="true"');
+   await evaluate('pdfWindow.document.querySelector("[data-agcf-pdf-mode=\\\"9\\\"]").click()');
+   await wait('pdfWindow.PDFViewerApplication.pdfViewer.annotationEditorMode>0');
+   await evaluate('pdfWindow.document.getElementById("agcf-pdf-tex-locate").click()');
+   await wait('pdfWindow.PDFViewerApplication.pdfViewer.annotationEditorMode===0');
+   await wait('[...pdfWindow.document.querySelectorAll(".textLayer span")].some(s=>s.textContent.includes("Reference"))');
+   await evaluate('(()=>{const w=pdfWindow,span=[...w.document.querySelectorAll(".textLayer span")].find(s=>s.textContent.includes("Reference")),r=span.getBoundingClientRect();span.dispatchEvent(new w.MouseEvent("click",{bubbles:true,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));})()');
+   await delay(1000);
+   await wait('document.querySelector(".active-pane .wf-tex-source [data-source-target]")?.dataset.line==="3"');
+   await delay(1500);
+   assert.equal(await evaluate('window.__agcfCurrentDocument().path.endsWith("part.tex")'),true);
+   assert.equal(await evaluate('document.querySelectorAll(".wf-pdf-frame.active").length'),1);
+   await evaluate('document.querySelector(".active-pane [aria-label=\\\"定位 PDF\\\"]").click()');
+   await wait('document.querySelector(".active-pane .wf-pdf-frame.active")?.contentWindow?.__agcfPdf?.ready');
+   assert.equal(await evaluate('document.querySelectorAll(".wf-pdf-frame").length'),1);
+   preparePanel({conversationId:'fixture-reader',mode:'workbench',path:join(temp,'book.tex')});
+   await wait('window.__agcfCurrentDocument()?.path.endsWith("book.tex")');
+   console.log('PASS standalone PDF -> source survives polling, leaves highlight mode and reuses PDF pane');
+ }
  assert.deepEqual(errors,[]);console.log('PASS no uncaught browser errors');
 }finally{ws?.close();chrome.kill('SIGTERM');for(const p of pending.values())clearTimeout(p.timer);await new Promise(r=>server.close(r));await delay(300);await rm(temp,{recursive:true,force:true});await rm(externalTemp,{recursive:true,force:true});}

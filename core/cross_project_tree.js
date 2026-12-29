@@ -522,7 +522,7 @@
  function currentNativeFilePath(){
   const direct=window.__antigravityActiveFilePath?.();
   if(direct)return direct;
-  const nav=[...document.querySelectorAll('nav[aria-label="File path breadcrumbs"]')].find(visible);
+  const nav=[...document.querySelectorAll(window.__agcfPreviewHelpers?.fileSelectors?.breadcrumbs || 'nav[aria-label="File path breadcrumbs"]')].find(visible);
   const host=[...document.querySelectorAll('.jetski-pdf-viewer-host')].find(visible);
   const leaf=nav?.lastElementChild?.textContent?.trim()||'';
   const candidates=[];
@@ -551,11 +551,16 @@
   }
   return null;
  }
+ const texLabel=document.createElement('span');
+ texLabel.textContent='增强编辑';
+ workbenchButton.append(texLabel);
  workbenchButton.onclick=async()=>{
   workbenchButton.disabled=true;
   try{
    const path=currentNativeFilePath();
    if(!path)throw Error('未取得当前文件路径，请重新打开文件后重试。');
+   nativeOverrides.delete(normalize(path));
+   lastAttempt=normalize(path);
    await window.__agcfWorkbench?.openWorkbench(path);
   }catch(error){workbenchButton.title=error.message;window.__antigravityToolkitCore?.showToast?.(error.message);}
   finally{workbenchButton.disabled=false;}
@@ -599,8 +604,14 @@
   if(state.command){if(state.command.action==='native')nativeOpen(state.command.path);else await reveal(state.command.path);}
   for(const side of document.querySelectorAll('[data-testid="tab-file-tree-sidebar"]')){if(!visible(side))continue;let button=side.querySelector('.agcf-native-locate');if(!button){const heading=side.querySelector('button')?.parentElement?.parentElement;if(!heading)continue;button=document.createElement('button');button.className='agcf-native-locate';button.type='button';button.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="M10 1v5m0 8v5M1 10h5m8 0h5"/></svg>';button.title='定位当前文件';button.setAttribute('aria-label','定位当前文件');button.onclick=async()=>{button.disabled=true;try{await reveal(activePath());button.title='已定位当前文件';}catch(error){button.title=error.message;}finally{button.disabled=false;}};heading.append(button);injected.add(button);}button.hidden=!settings.showFileLocator;}
   const native=[...document.querySelectorAll('.jetski-pdf-viewer-host')].find(visible),path=activePath();
-  const breadcrumbs=[...document.querySelectorAll('nav[aria-label="File path breadcrumbs"]')].find(visible);
-  const fileRegion=[...document.querySelectorAll('[role="region"][aria-label="File Viewer"]')].find(visible);
+  const breadcrumbs=[...document.querySelectorAll(window.__agcfPreviewHelpers?.fileSelectors?.breadcrumbs || 'nav[aria-label="File path breadcrumbs"]')].find(visible);
+  const fileRegion=[...document.querySelectorAll(window.__agcfPreviewHelpers?.fileSelectors?.viewer || '[role="region"][aria-label="File Viewer"]')].find(visible);
+  const nativePath=!native&&(breadcrumbs||fileRegion)?currentNativeFilePath():null;
+  const tex=/\.tex$/i.test(nativePath||'');
+  texLabel.hidden=!tex;
+  workbenchButton.style.cssText=tex?'display:inline-flex;align-items:center;gap:4px;width:auto;flex-basis:auto;white-space:nowrap;padding:0 6px':'';
+  workbenchButton.title=tex?'在 Core Fixes 增强编辑当前 TeX':'在 Core Fixes 打开当前文件';
+  workbenchButton.setAttribute('aria-label',workbenchButton.title);
   if(breadcrumbs&&window.__agcfWorkbench?.openWorkbench){
    if(workbenchButton.previousElementSibling!==breadcrumbs)breadcrumbs.after(workbenchButton);
    workbenchRow.remove();
@@ -611,6 +622,13 @@
    workbenchButton.remove();
    workbenchRow.remove();
   }
+  if(tex&&workbenchButton.isConnected&&settings.defaultTexEditor==='enhanced'){
+   const key=normalize(nativePath);
+   if(!nativeOverrides.has(key)&&lastAttempt!==key){
+    lastAttempt=key;
+    void window.__agcfWorkbench.openWorkbench(nativePath);
+   }
+  }else if(!native){lastAttempt='';}
   const showPdfFallback=!workbenchButton.isConnected&&native&&/\.pdf$/i.test(path||'');
   for(const panel of document.querySelectorAll('.agcf-reader-switch'))if(!showPdfFallback||panel.parentElement!==native.parentElement){panel.remove();injected.delete(panel);}
   if(native&&/\.pdf$/i.test(path||'')){

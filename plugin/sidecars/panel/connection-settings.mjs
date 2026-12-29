@@ -27,7 +27,7 @@ async function atomic(file,value){const serialized=JSON.stringify(value,null,2)+
 export function mcpConfiguration(settings=readConnections()){
  const args=[...settings.mcpArgs];
  if(args[0]==='./sidecars/panel/research-mcp.mjs')args[0]=join(pluginRoot(),'sidecars','panel','research-mcp.mjs');
- return {mcpServers:settings.mcpEnabled?{core_fixes_pdf:{command:settings.mcpCommand||settings.nodeExecutable||'node',args}}:{}};
+ return {mcpServers:settings.mcpEnabled?{pdf:{command:settings.mcpCommand||settings.nodeExecutable||'node',args}}:{}};
 }
 let writes=Promise.resolve();
 export function saveConnections(patch){

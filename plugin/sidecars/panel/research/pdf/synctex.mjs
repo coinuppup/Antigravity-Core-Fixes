@@ -1,4 +1,6 @@
+import {resolveLatexProject} from '../../latex-project.mjs';
 import {readConnections} from '../../connection-settings.mjs';
+import {realpath} from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -104,7 +106,7 @@ export function saveReadingState(pdfPath, state) {
 let cachedSynctexBin = undefined;
 
 export function findSynctexBinary() {
-  const configured=readConnections().synctexExecutable;if(configured)return configured;
+  const configured=readConnections().synctexExecutable;if(configured && existsSync(configured))return configured;
   if (cachedSynctexBin !== undefined) return cachedSynctexBin;
   const candidates = [];
   if (process.platform === 'win32') {
@@ -140,16 +142,6 @@ export function findSynctexBinary() {
   return null;
 }
 
-export function findSyncTexFile(pdfPath) {
-  if (!pdfPath || typeof pdfPath !== 'string') return null;
-  const stem = pdfPath.replace(/\.pdf$/i, '');
-  for (const ext of ['.synctex.gz', '.synctex']) {
-    const candidate = stem + ext;
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
 function readTexSnippet(texFile, line, radius = 3) {
   try {
     if (!texFile || !existsSync(texFile)) return null;
@@ -166,25 +158,20 @@ function readTexSnippet(texFile, line, radius = 3) {
   }
 }
 
-function normalizeTexPath(rawPath, pdfPath) {
-  if (!rawPath) return null;
-  let cleaned = rawPath.trim().replace(/^"(.*)"$/, '$1');
-  // synctex sometimes emits '/./' segments
-  cleaned = cleaned.replace(/[\\/]\.[\\/]/g, path.sep);
-  if (!path.isAbsolute(cleaned) && pdfPath) {
-    cleaned = path.resolve(path.dirname(pdfPath), cleaned);
-  }
-  return path.normalize(cleaned);
+function syncArgs(command, args, project) {
+  const directory=path.dirname(path.resolve(project.root,project.index));
+  const pdfDir=path.dirname(path.resolve(project.root,project.pdf));
+  return directory===pdfDir ? [command,...args] : [command,...args,'-d',directory];
 }
 
 /**
  * Inverse search: PDF (page, xPt, yPt from top-left) -> TeX (file, line, column, snippet).
  */
-export async function inverseSearch(pdfPath, page, xPt, yPt) {
-  const synctexFile = findSyncTexFile(pdfPath);
-  if (!synctexFile) {
-    return { ok: false, reason: 'No .synctex.gz found alongside PDF' };
-  }
+export async function inverseSearch(pdfPath, page, xPt, yPt, options={}) {
+  const found=await resolveLatexProject({pdfPath,workspaceUris:options.workspaceUris,choice:options.choice});
+  if(!found.ok)return found;
+  const {project}=found;
+  pdfPath=path.resolve(project.root,project.pdf);
   const bin = findSynctexBinary();
   if (!bin) {
     return { ok: false, reason: 'synctex CLI not found in PATH or TeX Live' };
@@ -192,44 +179,29 @@ export async function inverseSearch(pdfPath, page, xPt, yPt) {
 
   const spec = `${Number(page)}:${Number(xPt).toFixed(2)}:${Number(yPt).toFixed(2)}:${pdfPath}`;
   try {
-    const { stdout: rawOut } = await execFileAsync(bin, ['edit', '-o', spec], {
-      cwd: path.dirname(pdfPath),
+    const { stdout: rawOut } = await execFileAsync(bin, syncArgs('edit',['-o',spec],project), {
+      cwd: project.cwd,
       timeout: 8000,
       windowsHide: true,
       encoding: 'buffer',
     });
-    let utf8Text = null;
-    try {
-      utf8Text = new TextDecoder('utf-8', { fatal: true }).decode(rawOut);
-    } catch {}
-    let gbkText = null;
-    try {
-      gbkText = new TextDecoder('gb18030').decode(rawOut);
-    } catch {}
-    let stdout = utf8Text || gbkText || decodeSynctexBuffer(rawOut);
-    if (utf8Text && gbkText && utf8Text !== gbkText) {
-      const uIn = utf8Text.match(/^Input:(.+)$/m)?.[1];
-      const uPath = uIn ? normalizeTexPath(uIn, pdfPath) : null;
-      if (!uPath || !existsSync(uPath)) {
-        const gIn = gbkText.match(/^Input:(.+)$/m)?.[1];
-        const gPath = gIn ? normalizeTexPath(gIn, pdfPath) : null;
-        if (gPath && existsSync(gPath)) stdout = gbkText;
-      }
-    }
+    const stdout = decodeSynctexBuffer(rawOut);
     const inputMatch = stdout.match(/^Input:(.+)$/m);
     const lineMatch = stdout.match(/^Line:(-?\d+)$/m);
     const colMatch = stdout.match(/^Column:(-?\d+)$/m);
     if (!inputMatch || !lineMatch) {
       return { ok: false, reason: 'No SyncTeX match at this position', raw: stdout.slice(0, 300) };
     }
-    const texFile = normalizeTexPath(inputMatch[1], pdfPath);
+    const texFile = await project.resolveInput(inputMatch[1]);
+    if(!texFile)return {ok:false,reason:'该位置对应的源码已移动、缺失或不在当前项目内，请重新编译。'};
     const line = Math.max(1, parseInt(lineMatch[1], 10));
     const column = colMatch ? parseInt(colMatch[1], 10) : -1;
     const snippet = readTexSnippet(texFile, line, 3);
+    if(!snippet?.some(entry=>entry.active))return {ok:false,reason:'源码已更新或不可读，请重新编译后再定位。'};
     return {
       ok: true,
       texFile,
-      relFile: path.relative(path.dirname(pdfPath), texFile) || path.basename(texFile),
+      relFile: path.relative(project.root, texFile) || path.basename(texFile),
       line,
       column,
       snippet,
@@ -242,23 +214,23 @@ export async function inverseSearch(pdfPath, page, xPt, yPt) {
 /**
  * Forward search: TeX (texFile, line) -> PDF (page, x, y, width, height in PDF points from top-left).
  */
-export async function forwardSearch(pdfPath, texFile, line, column = 0) {
-  const synctexFile = findSyncTexFile(pdfPath);
-  if (!synctexFile) {
-    return { ok: false, reason: 'No .synctex.gz found alongside PDF' };
-  }
+export async function forwardSearch(pdfPath, texFile, line, column = 0, options={}) {
+  const resolvedTex = await realpath(path.isAbsolute(texFile) ? texFile : path.resolve(path.dirname(pdfPath),texFile));
+  const found=await resolveLatexProject({pdfPath,texFile:resolvedTex,workspaceUris:options.workspaceUris,
+    preferredPdfs:options.preferredPdfs,choice:options.choice});
+  if(!found.ok)return found;
+  const {project}=found;
+  pdfPath=path.resolve(project.root,project.pdf);
   const bin = findSynctexBinary();
   if (!bin) {
     return { ok: false, reason: 'synctex CLI not found in PATH or TeX Live' };
   }
 
-  const resolvedTex = path.isAbsolute(texFile)
-    ? texFile
-    : path.resolve(path.dirname(pdfPath), texFile);
-  const spec = `${Number(line)}:${Number(column)}:${resolvedTex}`;
+  const recorded=project.inputFor(resolvedTex);
+  const spec = [Number(line),Number(column),recorded].join(':');
   try {
-    const { stdout: rawOut } = await execFileAsync(bin, ['view', '-i', spec, '-o', pdfPath], {
-      cwd: path.dirname(pdfPath),
+    const { stdout: rawOut } = await execFileAsync(bin, syncArgs('view',['-i',spec,'-o',pdfPath],project), {
+      cwd: project.cwd,
       timeout: 8000,
       windowsHide: true,
       encoding: 'buffer',
@@ -342,7 +314,7 @@ export function saveSidecarBackup(pdfPath, comments) {
  * Enrich a comment object with SyncTeX { file, line } if .synctex.gz exists.
  */
 export async function enrichCommentWithSyncTex(pdfPath, comment, pageSize = { width: 595.28, height: 841.89 }) {
-  if (!comment || !findSyncTexFile(pdfPath)) return comment;
+  if (!comment || !pdfPath) return comment;
   if (comment.synctex && comment.synctex.file && comment.synctex.line) return comment;
   const r = (Array.isArray(comment.textRects) && comment.textRects[0]) || comment.rect;
   if (!r) return comment;

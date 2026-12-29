@@ -3,5 +3,5 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "displayName": "Antigravity Core Fixes",
   "description": "统一文件、增强 PDF、科研工作台、Git 与连接设置，支持批注 MCP、SyncTeX 和文献精读。",
-  "version": "1.7.0"
+  "version": "1.8.0"
 }

@@ -19,9 +19,9 @@ function fixture(){
     __agcfWorkbench:{openWorkbench:async path=>opened.push(path)},
     __antigravityToolkitCore:{showToast:()=>{}},
   };
-  const document={querySelectorAll:selector=>selector.startsWith('nav[')?[nav]:[]};
-  const button={disabled:false,title:''};
-  vm.runInNewContext(handoff,{window,document,visible:()=>true,workbenchButton:button,URL,Error});
+  const document={createElement:()=>({}),querySelectorAll:selector=>selector.startsWith('nav[')?[nav]:[]};
+  const button={disabled:false,title:'',append(){}};
+  vm.runInNewContext(handoff,{window,document,nativeOverrides:new Set(),normalize:p=>p,lastAttempt:'',visible:()=>true,workbenchButton:button,URL,Error});
   return {crumb,opened,button,window};
 }
 

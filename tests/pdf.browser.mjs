@@ -76,14 +76,15 @@ try{
  await writeFile(file,original);assert.equal(await evaluate('pdfWindow.__agcfPdf.save()'),true);await reload();
  assert.ok(await evaluate(`(async()=>{const p=await pdfWindow.PDFViewerApplication.pdfDocument.getPage(1);return (await p.getAnnotations()).some(a=>a.subtype==='Ink');})()`));console.log('PASS real ink annotation persists after reload');
  await evaluate(`pdfWindow.document.querySelector('[data-agcf-pdf-mode="0"]').click()`);await delay(100);
- await evaluate(`(()=>{const span=[...pdfWindow.document.querySelectorAll('.textLayer span')].find(s=>s.textContent.includes('PDF annotation'));span.scrollIntoView({block:'center'});const range=pdfWindow.document.createRange();range.setStart(span.firstChild,4);range.setEnd(span.firstChild,14);const selection=pdfWindow.getSelection();selection.removeAllRanges();selection.addRange(range);})()`);
+ // A scroll intentionally closes the menu. Let the scroll settle before selecting text.
+ await evaluate(`(async()=>{const span=[...pdfWindow.document.querySelectorAll('.textLayer span')].find(s=>s.textContent.includes('PDF annotation'));span.scrollIntoView({block:'center',behavior:'instant'});await new Promise(resolve=>pdfWindow.requestAnimationFrame(()=>pdfWindow.requestAnimationFrame(resolve)));const range=pdfWindow.document.createRange();range.setStart(span.firstChild,4);range.setEnd(span.firstChild,14);const selection=pdfWindow.getSelection();selection.removeAllRanges();selection.addRange(range);})()`);
  await wait(`!pdfWindow.document.getElementById('agcf-write-comment')?.hidden`);
  await wait(`!pdfWindow.document.getElementById('agcf-selection-menu')?.hidden`);
  assert.ok(await evaluate(`(()=>{const w=pdfWindow,m=w.document.getElementById('agcf-selection-menu'),r=m.getBoundingClientRect();return !m.hidden&&r.width>200&&r.left>=0&&r.right<=w.innerWidth&&m.contains(w.document.elementFromPoint(r.left+5,r.top+5));})()`),'selection menu must be visibly clickable beside the selected PDF text');
  await delay(180);
  const selectionShot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-selection-menu.png',Buffer.from(selectionShot.data,'base64'));
  assert.deepEqual(await evaluate(`[...pdfWindow.document.querySelectorAll('#agcf-selection-menu button')].map(button=>button.textContent)`),['翻译','发送给 Agent','追加评论','问这段']);
- assert.ok(await evaluate(`(()=>{const d=pdfWindow.document;return ['agcf-pdf-locate','agcf-pdf-export'].every(id=>{const e=d.getElementById(id);return e&&!e.hidden&&e.getBoundingClientRect().width>0;})&&d.getElementById('agcf-pdf-tex-locate')?.hidden;})()`));
+ assert.ok(await evaluate(`(()=>{const d=pdfWindow.document;return ['agcf-pdf-locate','agcf-pdf-export'].every(id=>{const e=d.getElementById(id);return e&&!e.hidden&&e.getBoundingClientRect().width>0;})&&d.getElementById('agcf-pdf-tex-locate')?.disabled;})()`));
  await evaluate(`(()=>{const w=pdfWindow;w.__agcfSavedSend=w.__agcfSendToAgent;w.__agcfSavedNotice=w.__agcfDeliveryNotice;w.__agcfSendToAgent=async payload=>{w.__agcfSentSelection=payload;return {ok:true,mode:'inserted'};};w.__agcfDeliveryNotice=()=>{};w.document.querySelector('#agcf-selection-menu button:nth-child(2)').click();})()`);
  await wait(`pdfWindow.__agcfSentSelection?.selectedText?.includes('annotation')`);
  await evaluate(`(()=>{const w=pdfWindow;w.document.dispatchEvent(new Event('selectionchange'));w.document.querySelector('#agcf-selection-menu button:nth-child(3)').click();})()`);
@@ -147,12 +148,12 @@ try{
   await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
   await delay(100);
   if(width===480){const shot=await send('Page.captureScreenshot',{format:'png'});await writeFile('/private/tmp/agcf-pdf-toolbar-480.png',Buffer.from(shot.data,'base64'));}
-  const toolbarLayout=await evaluate(`(()=>{const d=pdfWindow.document,t=d.getElementById('agcf-pdf-tools'),a=d.getElementById('agcf-reader-actions').getBoundingClientRect(),n=d.getElementById('agcf-reader-navigation').getBoundingClientRect();return {sameRow:Math.abs(a.top-n.top)<3,scrollable:t.scrollWidth>t.clientWidth+2,height:t.clientHeight,scrollWidth:t.scrollWidth,clientWidth:t.clientWidth};})()`);
+  const toolbarLayout=await evaluate(`(()=>{const d=pdfWindow.document,t=d.getElementById('agcf-pdf-tools'),a=d.getElementById('agcf-reader-actions').getBoundingClientRect(),n=d.getElementById('agcf-reader-assist').getBoundingClientRect();return {sameRow:Math.abs(a.top-n.top)<3,scrollable:t.scrollWidth>t.clientWidth+2,height:t.clientHeight,scrollWidth:t.scrollWidth,clientWidth:t.clientWidth};})()`);
   assert.ok(toolbarLayout.sameRow&&toolbarLayout.height<=44,'PDF toolbar stays on one row at '+width);
   if(width<=480)assert.ok(toolbarLayout.scrollable,'PDF toolbar must scroll horizontally at '+width);
   if(toolbarLayout.scrollable){
    await evaluate(`pdfWindow.document.getElementById('agcf-pdf-tools').scrollLeft=100000`);await delay(50);
-   assert.ok(await evaluate(`(()=>{const r=pdfWindow.document.getElementById('agcf-reader-navigation').getBoundingClientRect();return r.left>=0&&r.right<=pdfWindow.innerWidth+1;})()`),'page controls must be reachable by horizontal scrolling');
+   assert.ok(await evaluate(`(()=>{const d=pdfWindow.document,r=d.getElementById('agcf-pdf-tex-locate').getBoundingClientRect(),b=d.getElementById('agcf-page-first').getBoundingClientRect();return r.left>=0&&r.right<=pdfWindow.innerWidth+1&&b.left>=0&&b.right<=pdfWindow.innerWidth+1;})()`),'source and page controls must be reachable in their respective bars');
    await evaluate(`pdfWindow.document.getElementById('agcf-pdf-tools').scrollLeft=0`);
   }
   await evaluate("pdfWindow.document.getElementById('agcf-zoom-fit').click();pdfWindow.document.getElementById('ai-toggle-btn').click()");
@@ -190,6 +191,19 @@ try{
  await evaluate(`integrationState.settings.defaultPdfReader='enhanced'`);await wait('opened.length===3');
  await evaluate(`integrationState.command={action:'native',path:'/tmp/paper-380.pdf'}`);await wait(`window.lastNative==='file:///tmp/paper-380.pdf'`);console.log('PASS native/enhanced switching and default-enhanced routing');
  await evaluate(`window.__agcfPdfIntegrationCleanup()`);
+ await evaluate('window.integrationState.settings.defaultTexEditor="enhanced";window.__antigravityActiveFilePath=()=>"/tmp/chap.tex";window.__agcfWorkbench={openWorkbench:path=>opened.push(path)};document.body.innerHTML=\'<section role="region" aria-label="文件查看器"><nav aria-label="文件路径面包屑导航"><button>chap.tex</button></nav></section>\';');
+ await evaluate(await readFile(new URL('../core/preview_helpers.js',import.meta.url),'utf8'));
+ await evaluate(await readFile(new URL('../core/cross_project_tree.js',import.meta.url),'utf8'));
+ await wait('document.querySelector(".agcf-native-workbench")?.innerText.includes("增强编辑")');
+ await wait('opened.at(-1)==="/tmp/chap.tex"');
+ await evaluate('window.__agcfOpenNativePath("/tmp/chap.tex")');
+ const count=await evaluate('opened.length');
+ await delay(1250);
+ assert.equal(await evaluate('opened.length'),count);
+ await evaluate('document.querySelector(".agcf-native-workbench").click()');
+ await wait('opened.length==='+String(count+1));
+ await evaluate('window.__agcfPdfIntegrationCleanup()');
+ console.log('PASS Chinese TeX toolbar, automatic editor and explicit native override');
  const enhancer=await readFile(new URL('../core/chat_enhancer.js',import.meta.url),'utf8');const tocStart=enhancer.indexOf('(function initMarkdownTocNavigator()'),tocEnd=enhancer.indexOf('// --- Quote Shortcut Enhancer',tocStart),tocSource=enhancer.slice(tocStart,tocEnd);
  await evaluate(`(()=>{document.body.innerHTML='<section role="region" aria-label="File Viewer"><div><nav aria-label="File path breadcrumbs">paper.md</nav></div><div class="overflow-y-auto" style="height:200px;overflow:auto"><h1></h1><h2>Second section</h2></div></section>';document.querySelector('h1').textContent='<img src=x onerror="window.injected=true">';window.injected=false;window.tocListeners=new Set();const scroll=document.querySelector('.overflow-y-auto'),add=scroll.addEventListener.bind(scroll),remove=scroll.removeEventListener.bind(scroll);scroll.addEventListener=(type,fn,...args)=>{if(type==='scroll')tocListeners.add(fn);add(type,fn,...args);};scroll.removeEventListener=(type,fn,...args)=>{if(type==='scroll')tocListeners.delete(fn);remove(type,fn,...args);};})()`);
  await evaluate(tocSource);await evaluate(`document.querySelector('#ag-md-toc-pill').click()`);

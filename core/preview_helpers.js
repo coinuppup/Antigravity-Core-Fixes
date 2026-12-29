@@ -62,5 +62,10 @@
       return {type:'meta',text};
     });
   }
-  window.__agcfPreviewHelpers=Object.freeze({resolveLocalFileLink,diffLines,normalizePath,basename:p=>String(p).split(/[/\\]/).pop(),tableCoordinates,extension:p=>(String(p).match(/\.([^./\\]+)$/)?.[1]||'').toLowerCase(),computeImageDisplayMetrics});
+  // Prefer the current file region, never the chat navigation breadcrumbs.
+  const fileSelectors = Object.freeze({
+    breadcrumbs: 'nav[aria-label="File path breadcrumbs"],nav[aria-label="文件路径面包屑导航"]',
+    viewer: '[role="region"][aria-label="File Viewer"],[role="region"][aria-label="文件查看器"]',
+  });
+  window.__agcfPreviewHelpers=Object.freeze({fileSelectors,resolveLocalFileLink,diffLines,normalizePath,basename:p=>String(p).split(/[/\\]/).pop(),tableCoordinates,extension:p=>(String(p).match(/\.([^./\\]+)$/)?.[1]||'').toLowerCase(),computeImageDisplayMetrics});
 })();

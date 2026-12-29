@@ -746,6 +746,9 @@
       say('已取消定位。');
       return;
     }
+    if(app.pdfViewer.annotationEditorMode>0){
+      app.eventBus.dispatch('switchannotationeditormode',{source:locate,mode:0});
+    }
     const selected = currentSelection();
     const rect = selected && [...selected.range.getClientRects()].find(box => box.width && box.height);
     if (rect) {
@@ -760,12 +763,26 @@
   locate.title = '从所选文字或点击位置跳到 LaTeX 源码';
   locate.setAttribute('aria-label', '定位 LaTeX 源码');
   locate.setAttribute('aria-pressed', 'false');
-  locate.hidden = true;
+  locate.disabled = true;
   locate.addEventListener('pointerdown', event => event.preventDefault());
   assist.insertBefore(locate,assist.firstChild);
-  void request('/api/synctex/info').then(info => {
-    locate.hidden = !(info.available && info.hasCli);
-  }).catch(() => {});
+  async function syncQuery(route,data={}){
+    let roots=parent.__agcfWorkspaceRoots?.();
+    if(!roots)try{ roots=await Promise.race([
+      parent.sidecar?.getWorkspaceUris?.(),new Promise(resolve=>setTimeout(()=>resolve([]),1500)),
+    ]); }catch{}
+    return window.__agcfSyncRequest(route,{...data,workspaceUris:roots||[],id:viewer.session,pdfPath:viewer.path});
+  }
+  async function checkSync(){
+    try{
+      const info=await syncQuery('/api/synctex/info');
+      locate.disabled=!(info.available && info.hasCli);
+      locate.title=locate.disabled ? info.reason : '从所选文字或点击位置跳到 LaTeX 源码';
+    }catch(error){locate.disabled=true;locate.title=error.message;}
+    locate.dataset.available=String(!locate.disabled);
+  }
+  void checkSync();
+  locate.addEventListener('pointerenter',()=>{if(locate.disabled&&!jumpingToSource)void checkSync();});
 
   function setLocating(value) {
     locating = value;
@@ -788,12 +805,11 @@
         clientY - box.top - view.div.clientTop,
       );
       const [left, , , top] = view.pdfPage.view;
-      const source = await request('/api/synctex/inverse', { page: pageNumber, x: x - left, y: top - y });
+      const source = await syncQuery('/api/synctex/inverse', { page: pageNumber, x: x - left, y: top - y });
       if (!source.ok) throw Error(source.reason);
-      if (parent.__agcfOpenResearchFile) {
-        const opened = await parent.__agcfOpenResearchFile(source.texFile, source.line, undefined, { nativeHandoff: true });
-        if (!opened) throw Error('已找到源码位置，但工作台未能打开该文件。');
-        parent.__agcfWorkbenchNotice?.('已定位到源码第 ' + source.line + ' 行');
+      if (parent.__agcfOpenSyncTarget) {
+        const pane=window.frameElement?.closest('.wf-pane')?.dataset.pane;
+        await parent.__agcfOpenSyncTarget(source.texFile,source.line,pane);
       } else {
         if (viewer.isDirty() || window.__agcfPdfHasCommentDraft?.()) {
           throw Error('请先保存 PDF 批注，再从独立阅读器打开源码。');
@@ -801,11 +817,14 @@
         window.flushReadingStateNow?.();
         const workbench = new URL('/workbench', parent.location.href);
         workbench.search = parent.location.search;
+        workbench.searchParams.set('syncPdf',viewer.path);
+        if(parent.__agcfReaderRequest)workbench.searchParams.set('handled',parent.__agcfReaderRequest);
         workbench.searchParams.set('source', source.texFile);
         workbench.searchParams.set('line', source.line);
         parent.location.href = workbench.href;
+        return;
       }
-      say('已定位到源码第 ' + source.line + ' 行。');
+      say('已定位到 '+source.relFile+' · 第 '+source.line+' 行');
     } finally {
       locate.disabled = false;
       jumpingToSource = false;

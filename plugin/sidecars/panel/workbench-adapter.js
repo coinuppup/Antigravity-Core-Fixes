@@ -45,26 +45,28 @@
       : current.startLine || Number(active?.querySelector('tr[data-line][data-source-target]')?.dataset.line);
     if (!line) throw Error('请先选中需要定位的源码，或将光标放在编辑器的目标行。');
     const preferredPdfs=[...document.querySelectorAll('.wf-pdf-frame')].map(frame=>frame.contentWindow?.__agcfPdf?.path).filter(Boolean);
-    const out = await rpc('/api/synctex/forward-source',{texFile:file,line,preferredPdfs});
-    const pdfPath=out.pdfPath;
-    if (!out.ok) throw Error(out.reason);
-    await window.__agcfOpenResearchFile(pdfPath);
-    const timer = setInterval(() => {
-      for (const frame of document.querySelectorAll(".wf-pdf-frame")) {
-        const viewer = frame.contentWindow?.__agcfPdf;
-        if (viewer?.ready && viewer.path === pdfPath) {
-          viewer.jump(out);
-          clearInterval(timer);
-          return;
-        }
+    const query={texFile:file,line,preferredPdfs,workspaceUris:window.__agcfWorkspaceRoots()};
+    const out=await window.__agcfSyncRequest('/api/synctex/forward-source',query);
+    if(!out.ok)throw Error(out.reason);
+    const pane=await window.__agcfOpenSyncTarget(out.pdfPath,0,current.paneId);
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      const state=window.__agcfDocumentLoadState(out.pdfPath,pane);
+      if(state.status==='error')throw Error(state.message);
+      const frame=document.querySelector('#wf-pane-'+pane+' .wf-pdf-frame.active');
+      const viewer=frame?.contentWindow?.__agcfPdf;
+      if(viewer?.ready&&viewer.path===out.pdfPath){
+        await viewer.jump(out);
+        return;
       }
-    }, 100);
-    setTimeout(() => clearInterval(timer), 15000);
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    throw Error('PDF 尚未加载完成，请重新定位。');
   };
   const wordCount=async () => {
     const file = window.__agcfCurrentDocument?.()?.path;
     if (!file) throw Error("请先打开文本或 LaTeX 文件。");
-    const out = await rpc("/api/wordcount", { path: file });
+    const out = await rpc("/api/wordcount", { path: file, workspaceUris: window.__agcfWorkspaceRoots() });
     const message = out.stats
       ? `${out.stats.wordCount} 字词 · 汉字 ${out.stats.cjkChars} · 英文/数字 ${out.stats.enWords}`
       : out.error || "未找到关联的 LaTeX 源稿";
@@ -417,7 +419,8 @@
   };
   window.__agcfLocateInPanel=path=>window.__agcfRevealFileInTree(path);
   const handoffKey = 'agcf-opened-handoff:' + (window.sidecar?.conversationId || '');
-  let latestRevision = 0,
+  // Skip only the request which launched the originating PDF.
+  let lastRequest = new URLSearchParams(location.search).get('handled') || '',
     opening = false;
   const follow = async () => {
     if (
@@ -432,12 +435,20 @@
       if (parameters.has("source") && !window.__agcfInitialSourceOpened) {
         window.__agcfInitialSourceOpened = true;
         if(parameters.get('layout')==='h' && !document.getElementById('wf-split-container').classList.contains('split-h'))document.getElementById('split-h-btn').click();
-        await window.__agcfOpenResearchFile(
-          parameters.get("source"),
-          Number(parameters.get("line")) || 0,
-          undefined,
-          { nativeHandoff: true },
-        );
+        const path=parameters.get("source"), line=Number(parameters.get("line"))||0;
+        if(parameters.has('syncPdf') && line>0){
+          const pdf=parameters.get('syncPdf');
+          const opened=await window.__agcfOpenResearchFile(pdf,0,undefined,{nativeHandoff:true});
+          if(!opened)throw Error('重新打开 PDF 失败，请检查文件位置。');
+          await window.__agcfOpenSyncTarget(path,line,window.__agcfCurrentDocument()?.paneId);
+          // A trip through settings must not replay the initial inverse search.
+          const currentUrl=new URL(location.href);
+          for(const name of ['syncPdf','source','line'])currentUrl.searchParams.delete(name);
+          settings.href='/settings'+currentUrl.search;
+          try{history.replaceState(history.state,'',currentUrl.href);}catch{}
+        }else if(!await window.__agcfOpenResearchFile(path,line,undefined,{nativeHandoff:true})){
+          throw Error('未能打开指定文件。');
+        }
         if(parameters.has('page')){
           let attempts=0;const restore=setInterval(()=>{
             const frame=[...document.querySelectorAll('.wf-pdf-frame')].find(item=>item.contentWindow?.__agcfPdf?.path===parameters.get('source'));
@@ -452,10 +463,10 @@
         return;
       }
       const latest = await window.__agcfPanelRpc("latestContext");
-      if (latest?.revision && latest.revision !== latestRevision) {
+      const stamp=latest && latest.created + ':' + latest.revision;
+      if (latest?.revision && stamp !== lastRequest) {
         if (latest.mode === 'workbench') {
-          const stamp = latest.created + ':' + latest.revision;
-          if (sessionStorage.getItem(handoffKey) === stamp) { latestRevision = latest.revision; return; }
+          if (sessionStorage.getItem(handoffKey) === stamp) { lastRequest = stamp; return; }
           if (latest.path) {
             const opened = await window.__agcfOpenResearchFile(latest.path, 0, undefined, { nativeHandoff: true });
             if (!opened) throw Error('未能加载当前文件，请检查路径后重试。');
@@ -466,10 +477,11 @@
         } else {
           await window.__agcfOpenResearchFile(latest.path);
         }
-        latestRevision = latest.revision;
+        lastRequest = stamp;
       }
     } catch (error) {
       status.textContent = error.message;
+      window.__agcfWorkbenchNotice(error.message);
     } finally {
       opening = false;
     }

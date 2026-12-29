@@ -226,6 +226,8 @@ class LaunchTests(unittest.TestCase):
                 self.assertFalse(config['plugins']['antigravity-core-fixes']['enabled'])
                 self.assertTrue(config['sidecars'][panel.PLUGIN_NAME+'/panel']['enabled'])
                 self.assertTrue((target/'sidecars/panel/native-data.mjs').is_file())
+                self.assertTrue((target/'core/agent_composer.js').is_file())
+                self.assertTrue((target/'sidecars/panel/latex-project.mjs').is_file())
                 self.assertTrue((target/'assets/pdfjs/web/viewer.html').is_file())
                 self.assertTrue((target/'assets/pdfjs/web/wasm/openjpeg.wasm').is_file())
                 self.assertFalse((target/'runtime/main.cjs').exists())

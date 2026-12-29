@@ -19,6 +19,33 @@
         value,
       ),
   };
+  // The server always re-discovers the candidates before accepting a choice.
+  window.__agcfSyncRequest=async(route,data)=>{
+    const response=await window.__agcfResearchFetch(route,{method:'POST',body:JSON.stringify(data)});
+    const result=await response.json();
+    if(!response.ok||result.error)throw Error(result.error||'同步请求失败。');
+    if(!result.choices?.length||data.choice)return result;
+    const choice=await new Promise(resolve=>{
+      const dialog=document.createElement('dialog');
+      dialog.style.cssText='max-width:min(560px,90vw);max-height:75vh;overflow:auto;border:1px solid #8886;border-radius:10px;padding:16px';
+      const heading=document.createElement('strong');
+      heading.textContent=result.reason;
+      dialog.append(heading);
+      for(const option of [...result.choices,{label:'取消',id:''}]){
+        const button=document.createElement('button');
+        button.type='button';
+        button.textContent=option.label;
+        button.style.cssText='display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin-top:10px;padding:8px;cursor:pointer;color:inherit;background:none;border:1px solid #8886;border-radius:6px';
+        button.onclick=()=>dialog.close(option.id);
+        dialog.append(button);
+      }
+      dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue);};
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    if(!choice)throw Error('已取消定位。');
+    return window.__agcfSyncRequest(route,{...data,choice});
+  };
   window.__agcfResearchFetch = async (input, options = {}) => {
     const url = new URL(input, location.href);
     if (!url.pathname.startsWith("/api/")) return original(input, options);

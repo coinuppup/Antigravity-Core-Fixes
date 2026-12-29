@@ -14,7 +14,7 @@ for(const key of ['AGCF_TRANSLATE_URL','AGCF_TRANSLATE_MODEL','AGCF_TRANSLATE_AP
 process.env.AGCF_ZOTERO_PROFILE=temp;
 process.env.AGCF_RESEARCH_DATA_DIR=join(temp,'research-state');
 const deliveries=[],hostActions=[];
-const {configureAgentDelivery,configureHostActionDelivery}=await import('../plugin/sidecars/panel/agent-context.mjs');configureAgentDelivery(async payload=>{deliveries.push(payload);return {ok:true,mode:'inserted'};});configureHostActionDelivery(async payload=>{hostActions.push(payload);return {ok:true,mode:payload.hostAction==='focus'?'focused':'selected',path:temp};});
+const {configureAgentDelivery,configureHostActionDelivery}=await import('../plugin/sidecars/panel/agent-context.mjs');configureAgentDelivery(async payload=>{deliveries.push(payload);return {ok:true,mode:'inserted'};});configureHostActionDelivery(async payload=>{hostActions.push(payload);return {ok:true,mode:payload.hostAction==='focus'?'focused':payload.hostAction==='native'?'opened':'selected',path:temp};});
 const {startWebUi,preparePanel}=await import('../plugin/sidecars/panel/web-ui.mjs');
 const file=join(temp,'PDF 标注 #1%?.pdf');
 function fixture(){
@@ -282,7 +282,20 @@ try{
    await delay(1000);
    await wait('document.querySelector(".active-pane .wf-tex-source [data-source-target]")?.dataset.line==="3"');
    await delay(1500);
-   assert.equal(await evaluate('window.__agcfCurrentDocument().path.endsWith("part.tex")'),true);
+   const chapter=await evaluate('window.__agcfCurrentDocument().path');
+   assert.ok(chapter.endsWith("part.tex"));
+   const returned=hostActions.length;
+   assert.ok(await evaluate(`(()=>{
+     const button=document.querySelector('.active-pane .agcf-window-actions button');
+     const rect=button.getBoundingClientRect();
+     return button.textContent==='切回原生'&&rect.width>0&&button.contains(document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2));
+   })()`),'TeX must offer a visible return to the native editor after inverse search');
+   await evaluate('document.querySelector(".active-pane .agcf-window-actions button").click()');
+   for(let i=0;hostActions.length===returned&&i<50;i++)await delay(50);
+   assert.equal(hostActions.length,returned+1);
+   assert.equal(hostActions.at(-1)?.hostAction,'native');
+   assert.equal(hostActions.at(-1)?.path,chapter);
+   console.log('PASS inverse search offers a native editor switch for the exact TeX chapter');
    assert.equal(await evaluate('document.querySelectorAll(".wf-pdf-frame.active").length'),1);
    await evaluate('document.querySelector(".active-pane [aria-label=\\\"定位 PDF\\\"]").click()');
    await wait('document.querySelector(".active-pane .wf-pdf-frame.active")?.contentWindow?.__agcfPdf?.ready');

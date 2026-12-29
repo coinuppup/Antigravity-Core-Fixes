@@ -387,7 +387,10 @@
     let modes=pane.querySelector('.agcf-window-actions');
     if(!modes){modes=document.createElement('div');modes.className='agcf-window-actions';modes.innerHTML='<button type="button">原生</button><button type="button" data-action="popout">移出</button>';pane.querySelector('.wf-tabbar-actions').append(modes);}
     const native=modes.querySelector('button'),popout=modes.querySelector('[data-action=popout]');
-    native.title='在反重力中打开当前文件';native.onclick=()=>window.__agcfOpenNativeFile(tab.path).catch(error=>{status.textContent=error.message;toolbar.open=true;});
+    const tex=/\.tex$/i.test(tab.path);
+    native.textContent=tex?'切回原生':'原生';
+    native.title=tex?'用反重力原生编辑器打开当前 TeX 文件':'在反重力中打开当前文件';
+    native.onclick=()=>window.__agcfOpenNativeFile(tab.path).catch(error=>{status.textContent=error.message;toolbar.open=true;});
     popout.textContent=detached?'放回':'移出';popout.title=detached?'放回原来的窗格':'将当前文件移到独立插件窗口';
     popout.onclick=async()=>{popout.disabled=true;try{
       if(detached){await window.__agcfDockWorkbench();return;}
